@@ -8,6 +8,7 @@
 | `global/references/feishu.md` | `~/.codex/references/feishu.md` |
 | `skills/dev-workflow/` | `~/.agents/skills/dev-workflow` |
 | `skills/find-skills/` | `~/.agents/skills/find-skills` |
+| `skills/task-context/` | `~/.agents/skills/task-context` |
 
 两处全局规则都可通过相对路径 `references/feishu.md` 读取操作细则。系统技能、插件、凭据、会话、完整的 Codex 配置和项目规则均在管理范围外。
 
@@ -36,7 +37,19 @@
 
 双方只交换足以支持当前判断和行动的信息，保留深入查阅的入口。精简时保留影响正确性、授权范围和业务边界的约束及必要验证。
 
-长期目标和分工留在本节。跨项目普遍适用的约束放在[全局协作规则](global/AGENTS.md)，按需启用的开发流程放在 [dev-workflow](skills/dev-workflow/SKILL.md)。根据实际使用体验调整规则，保留能减少重复劳动、帮助恢复上下文或改善决策的内容，删减只增加汇报和确认负担的要求。
+长期目标和分工留在本节。跨项目普遍适用的约束放在[全局协作规则](global/AGENTS.md)，任务上下文管理放在 [task-context](skills/task-context/SKILL.md)，按需启用的开发流程放在 [dev-workflow](skills/dev-workflow/SKILL.md)。根据实际使用体验调整规则，保留能减少重复劳动、帮助恢复上下文或改善决策的内容，删减只增加汇报和确认负担的要求。
+
+## 使用任务上下文
+
+用自然语言创建和接续任务，无需记住原会话或调用 `$dev-workflow`。下面以一个导出需求为例。
+
+1. “把刚才确定的导出需求创建为任务 R-12。” AI 协助明确目标、范围、契约和完成条件。只有用户明确要求才建任务，定义及变更由用户决定。
+2. 在新会话说“继续处理 R-12，只审查，不改代码。” AI 定位任务，核对实际成果。无法唯一确定时会请你区分候选。只讨论、只审查或暂不提交和推送时，仍默认自动更新已有任务的专用本地状态。明确禁止任何写入或禁止记录本次内容时遵守相应限制。
+3. “R-12 验收通过，标记完成。” AI 可提出验收建议，完成、取消和接受风险由用户决定。记录不能扩大业务范围或操作权限。
+
+记录保存在当前 WSL 用户的 `~/.local/share/agent-tasks/<稳定 ID>/`，不进入配置仓库或业务仓库。`definition.md` 保存当前定义、原始定义和收尾结果，`state.md` 按需保存进展、有效决定和证据入口。安装不会创建任务，也不会自动同步到其他设备。
+
+[本地脚本](skills/task-context/scripts/task.py)使用 Python 3 标准库，查找只读记录首行。更新时短暂锁定任务目录，核对定义和状态版本，原子替换单个文件。定义变化后需按影响复核旧状态。保护仅覆盖通过脚本进行的写入，授权判断、及时保存和中断后核实仍依赖 AI 遵守[技能约定](skills/task-context/SKILL.md)。
 
 ## 安装与检查
 
