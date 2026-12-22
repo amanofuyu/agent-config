@@ -6,11 +6,12 @@
 | --- | --- |
 | `global/AGENTS.md` | `~/.codex/AGENTS.md` |
 | `global/references/feishu.md` | `~/.codex/references/feishu.md` |
+| `global/references/flowchart.md` | `~/.codex/references/flowchart.md` |
 | `skills/dev-workflow/` | `~/.agents/skills/dev-workflow` |
 | `skills/find-skills/` | `~/.agents/skills/find-skills` |
 | `skills/task-context/` | `~/.agents/skills/task-context` |
 
-两处全局规则都可通过相对路径 `references/feishu.md` 读取操作细则。系统技能、插件、凭据、会话、完整的 Codex 配置和项目规则均在管理范围外。
+仓库和安装位置的全局规则都通过相对路径引用[飞书操作细则](global/references/feishu.md)和[流程图绘制规范](global/references/flowchart.md)。系统技能、插件、凭据、会话、完整的 Codex 配置和项目规则均在管理范围外。
 
 ## 协作目标与人机分工
 

@@ -36,7 +36,7 @@ plan_link() {
     fi
 }
 
-for file in AGENTS.md references/feishu.md; do
+for file in AGENTS.md references/feishu.md references/flowchart.md; do
     src="$repo/global/$file"
     [[ -f $src && -r $src && ! -L $src ]] || fail "需要可读的源文件：$src"
     plan_link "$src" "$HOME/.codex/$file"
