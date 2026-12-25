@@ -43,6 +43,7 @@
 | [全局 AGENTS.md](global/AGENTS.md) | 跨项目通用的协作规则 |
 | [dev-workflow](skills/dev-workflow/SKILL.md) | 按需启用的开发方法 |
 | [task-context](skills/task-context/SKILL.md) | 任务、进度和跨会话接续 |
+| [knowledge-base](skills/knowledge-base/SKILL.md) | 检索和维护个人长期工作知识 |
 | [find-skills](skills/find-skills/SKILL.md) | 查找和评估技能 |
 
 项目自身维护业务知识、架构、工程约束和验收要求。
@@ -75,6 +76,12 @@
 任务记录保存在当前 WSL 用户的 `~/.local/share/agent-tasks/`，不进入配置或业务仓库，不自动跨设备同步。未创建任务时，跨会话恢复依赖可用的会话上下文。
 
 具体操作、授权和状态管理见 [task-context](skills/task-context/SKILL.md)。
+
+### 个人工作知识库
+
+工作中按需检索，主动维护已核实且值得复用的知识。也可以直接说「查一下这个项目之前为什么这样设计」「把这次排查的根因和适用条件记下来」或「这次不要记录」。
+
+知识库存放在独立的本地 Git 仓库 `~/knowledge-base/`。从 `INDEX.md` 进入，写入遵循库内 `AGENTS.md`。安装脚本只安装技能，知识数据由本机单独管理，不随配置仓库同步。
 
 ## 安装与检查
 
