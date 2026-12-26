@@ -1,0 +1,5 @@
+interface:
+  display_name: "【手动】Emil Design Eng"
+
+policy:
+  allow_implicit_invocation: false

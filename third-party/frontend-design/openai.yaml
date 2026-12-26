@@ -1,0 +1,5 @@
+interface:
+  display_name: "【手动】Frontend Design"
+
+policy:
+  allow_implicit_invocation: false

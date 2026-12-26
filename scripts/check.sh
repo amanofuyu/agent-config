@@ -1,4 +1,3 @@
 #!/usr/bin/env bash
-set -euo pipefail
-
-exec "$(dirname -- "$0")/install.sh" --check "$@"
+set -eu
+exec python3 -B "$(dirname -- "$0")/manage.py" check "$@"

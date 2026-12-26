@@ -61,6 +61,16 @@
 | [`$retro`](skills/retro/SKILL.md) | 复盘协作过程、问题来源和上下文使用 |
 | [`$review-agent-rules`](skills/review-agent-rules/SKILL.md) | 审查全局规则、项目约定和技能配置 |
 
+以下第三方技能也由用户手动调用。仓库记录[安装源](third-party/sources.json)和[个人配置](third-party/)，技能本体安装到本地的 `vendor/`。
+
+| 入口 | 菜单显示名 |
+| --- | --- |
+| [`$emil-design-eng`](third-party/emil-design-eng/openai.yaml) | 【手动】Emil Design Eng |
+| [`$frontend-design`](third-party/frontend-design/openai.yaml) | 【手动】Frontend Design |
+| [`$impeccable`](third-party/impeccable/openai.yaml) | 【手动】Impeccable |
+| [`$ui-ux-pro-max`](third-party/ui-ux-pro-max/openai.yaml) | 【手动】UI UX Pro Max |
+| [`$web-design-guidelines`](third-party/web-design-guidelines/openai.yaml) | 【手动】Web Design Guidelines |
+
 ### AI 按需使用
 
 这些技能也可由用户点名。触发条件见各自的 `SKILL.md`。
@@ -102,14 +112,7 @@
 
 ## 安装与检查
 
-在 WSL 中使用 Bash 和 GNU 命令。安装脚本为以下文件和个人技能目录建立绝对路径软链接，安装后保留仓库位置。
-
-| 仓库源文件或目录 | 使用位置 |
-| --- | --- |
-| `global/AGENTS.md` | `~/.codex/AGENTS.md` |
-| `global/references/feishu.md` | `~/.codex/references/feishu.md` |
-| `global/references/flowchart.md` | `~/.codex/references/flowchart.md` |
-| `skills/<技能名>/` | `~/.agents/skills/<技能名>` |
+在 WSL 中使用 Bash、Git 和 Python 3.9 及以上版本。首次安装第三方技能需要访问 GitHub。
 
 ```bash
 cd ~/projects/agent-config
@@ -117,11 +120,35 @@ cd ~/projects/agent-config
 ./scripts/check.sh
 ```
 
-安装前检查全部目标。已有正确链接保持原样，缺失的链接自动补齐。遇到冲突时，先核对并备份原内容，移走冲突项后重试。
+不传名称时，安装和检查覆盖全局规则、个人技能和清单中的所有第三方技能。检查只读，可离线运行。已有安装会复用，缺失的软链接可通过再次安装补齐。同名文件、目录或指向其他位置的链接会阻止操作，请先核对并备份移走。
 
-编辑已有源文件无需重新安装。新增技能时，将包含 `SKILL.md` 的完整目录放入 `skills/`，重新运行安装和检查命令。
+通过路径检查后，脚本先链接全局规则和个人技能，再逐个安装第三方技能。下载失败时保留已完成的安装，解决问题后重跑即可。`skills/` 下的隐藏目录会被忽略。
 
-`check.sh` 检查源文件及链接。在仓库根目录运行以下命令，统一执行 `tests/` 下的任务脚本测试，覆盖旧任务兼容、父子关系、Spec 修订、Ticket 依赖与返工等行为。测试使用隔离的临时目录，不读写个人任务记录。
+| 仓库里的源文件或目录 | 软链接位置 |
+| --- | --- |
+| `global/AGENTS.md` | `~/.codex/AGENTS.md` |
+| `global/references/{feishu,flowchart}.md` | `~/.codex/references/` 下的同名文件 |
+| `skills/<技能名>/` | `~/.agents/skills/<技能名>` |
+| `vendor/<第三方技能名>/` | `~/.agents/skills/<第三方技能名>` |
+| `third-party/<第三方技能名>/openai.yaml` | `vendor/<第三方技能名>/agents/openai.yaml` |
+
+安装后请保留仓库位置。编辑源文件无需重新安装。新增个人技能时，将包含 `SKILL.md` 的完整目录放入 `skills/`，再运行安装和检查命令。
+
+### 单独管理第三方技能
+
+三个命令都接受一个或多个第三方技能名。以 `frontend-design` 为例。
+
+```bash
+./scripts/install.sh frontend-design
+./scripts/check.sh frontend-design
+./scripts/remove.sh frontend-design
+```
+
+移除必须点名，会删除该技能的入口软链接和 `vendor/` 中的受管副本，保留安装源及个人配置。只要清单里还保留该技能，全量检查会提示未安装，下次全量安装会将它装回。增删清单、更新版本、迁移已有目录见[第三方技能管理](third-party/README.md)。
+
+### 脚本测试
+
+测试使用临时主目录和本地 Git 仓库，覆盖安装、检查、移除和任务管理，不访问 GitHub 或本机安装目录。
 
 ```bash
 python3 -B -m unittest discover -s tests -v
@@ -130,6 +157,10 @@ python3 -B -m unittest discover -s tests -v
 系统技能、插件、凭据、会话、完整的 Codex 配置和项目规则不由本仓库管理。
 
 ## 回退
+
+恢复第三方技能原目录前，先保留需要的本地改动，再用 `./scripts/remove.sh <技能名>` 移除受管副本，将备份目录复制回 `~/.agents/skills/<技能名>`。
+
+以下步骤适用于全局规则和个人技能。
 
 1. 恢复迁移前的版本时，从 `~/.local/state/agent-config/backups/<备份目录>/` 取文件。保留后续修改时，从当前仓库取文件。
 2. 运行 `./scripts/check.sh`，核对链接指向和恢复来源。路径已改变时先保留现有内容。

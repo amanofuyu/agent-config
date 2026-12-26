@@ -1,0 +1,27 @@
+{
+  "emil-design-eng": {
+    "repo": "emilkowalski/skills",
+    "path": "skills/emil-design-eng",
+    "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95"
+  },
+  "frontend-design": {
+    "repo": "anthropics/skills",
+    "path": "skills/frontend-design",
+    "commit": "719bc4d770751e89b8937629f83a2f87bcdef070"
+  },
+  "impeccable": {
+    "repo": "pbakaus/impeccable",
+    "path": ".agents/skills/impeccable",
+    "commit": "d2467a4db581015a38ace64c73ed188ce4e1fd00"
+  },
+  "ui-ux-pro-max": {
+    "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+    "path": ".claude/skills/ui-ux-pro-max",
+    "commit": "8b5fb8cac306bca82d2842e99231f3ff561955ef"
+  },
+  "web-design-guidelines": {
+    "repo": "vercel-labs/agent-skills",
+    "path": "skills/web-design-guidelines",
+    "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97"
+  }
+}

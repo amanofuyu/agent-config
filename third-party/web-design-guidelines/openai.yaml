@@ -1,0 +1,5 @@
+interface:
+  display_name: "【手动】Web Design Guidelines"
+
+policy:
+  allow_implicit_invocation: false
