@@ -1,2 +1,5 @@
+interface:
+  display_name: "【手动】实施与验证"
+
 policy:
   allow_implicit_invocation: false

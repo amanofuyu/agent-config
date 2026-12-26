@@ -1,2 +1,5 @@
+interface:
+  display_name: "【手动】生成 Spec"
+
 policy:
   allow_implicit_invocation: false

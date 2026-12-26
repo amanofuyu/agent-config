@@ -1,2 +1,5 @@
+interface:
+  display_name: "【手动】代理规则审查"
+
 policy:
   allow_implicit_invocation: false

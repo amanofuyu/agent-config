@@ -1,2 +1,5 @@
+interface:
+  display_name: "【手动】深入访谈"
+
 policy:
   allow_implicit_invocation: false
