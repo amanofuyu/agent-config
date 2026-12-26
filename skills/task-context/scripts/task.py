@@ -3,7 +3,9 @@
 
 import argparse
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import fcntl
+from graphlib import CycleError, TopologicalSorter
 import hashlib
 import json
 import os
@@ -23,6 +25,10 @@ ACTIVE = "进行中"
 CLOSED = ("已完成", "已取消")
 PHASES = ("未开始", ACTIVE, "待确认", "阻塞")
 STEP_PHASES = (*PHASES, "已完成")
+STAGES = ("需求讨论", "Spec", "实施计划", "实施与验证", "审查", "交付与验收")
+TICKET_ID = re.compile(r"T(?:0[1-9]|[1-9][0-9]+)")
+TICKET_PHASES = (*STEP_PHASES, "已取消")
+CHANGE_FIELDS = ("change", "reason", "decision", "impact")
 
 
 def check(condition, message):
@@ -55,14 +61,23 @@ def locked(directory, *, shared=False):
         os.close(fd)
 
 
-def references(steps):
-    return [step["task_id"] for step in steps if isinstance(step, dict)]
+def references(steps, key="task_id"):
+    return [step[key] for step in steps if isinstance(step, dict) and key in step]
+
+
+def ordinary_steps(steps):
+    """忽略顺序，保留普通步骤的名称、状态和重复次数。"""
+    return sorted(step for step in steps if isinstance(step, list))
 
 
 def validate_steps(steps):
     check(isinstance(steps, list), "步骤须为有序列表")
     for step in steps:
         if isinstance(step, dict):
+            if "ticket_id" in step:
+                ticket = step["ticket_id"]
+                check(len(step) == 1 and isinstance(ticket, str) and TICKET_ID.fullmatch(ticket), "无效的 Ticket 引用")
+                continue
             child = step.get("task_id")
             check(len(step) == 1 and isinstance(child, str) and TASK_ID.fullmatch(child), "子任务引用须为完整 ID")
             continue
@@ -72,6 +87,39 @@ def validate_steps(steps):
         check(isinstance(name, str) and name.strip(), "请提供有效步骤名")
     ids = references(steps)
     check(len(ids) == len(set(ids)), "子任务不能重复引用")
+    tickets = references(steps, "ticket_id")
+    check(len(tickets) == len(set(tickets)), "Ticket 不能重复引用")
+
+
+def validate_ticket(meta):
+    check(meta.keys() <= {"title", "phase", "after", "spec", "revision", "note", "evidence"},
+          "Ticket 字段有误")
+    check(meta.get("title", "").strip() and meta.get("phase") in TICKET_PHASES, "需要标题和有效的 Ticket 状态")
+    check(re.fullmatch(r"[1-9]\d*", meta.get("spec", "")), "缺少 Ticket 对应的 Spec 版本")
+    after = meta.get("after")
+    check(isinstance(after, list) and all(isinstance(t, str) and TICKET_ID.fullmatch(t) for t in after)
+          and len(set(after)) == len(after), "请提供不重复的前置 Ticket ID")
+    if meta["phase"] == "已完成":
+        check(meta.get("evidence", "").strip(), "完成 Ticket 需要 --evidence 验证证据")
+    if meta["phase"] in ("阻塞", "待确认", "已取消"):
+        check(meta.get("note", "").strip(), "请用 --note 说明阻塞、待决事项或取消原因")
+
+
+def validate_graph(tickets):
+    graph = TopologicalSorter()
+    for key, ticket in tickets.items():
+        validate_ticket(ticket)
+        for dep in ticket["after"]:
+            check(dep in tickets, f"{key} 的前置 Ticket {dep} 不存在")
+            phase = tickets[dep]["phase"]
+            check(phase != "已取消" or ticket["phase"] == "已取消", f"请先调整 {key} 对 {dep} 的依赖")
+            if ticket["phase"] in (ACTIVE, "已完成"):
+                check(phase == "已完成", f"{key} 的前置 Ticket {dep} 尚未完成")
+        graph.add(key, *ticket["after"])
+    try:
+        graph.prepare()
+    except CycleError as exc:
+        raise ValueError("Ticket 依赖成环：" + " → ".join(exc.args[1])) from exc
 
 
 def read_file(path, header_only=False):
@@ -82,7 +130,7 @@ def read_file(path, header_only=False):
             line = stream.readline()
             body = "" if header_only else stream.read()
     except FileNotFoundError:
-        if path.name == "state.md":
+        if path.name in ("state.md", "discussion.md"):
             return {}, "", "-"
         raise
     match = re.fullmatch(r"<!-- (.+) -->\n", line)
@@ -93,20 +141,34 @@ def read_file(path, header_only=False):
     except json.JSONDecodeError as exc:
         raise ValueError(error) from exc
     check(isinstance(meta, dict), error)
-    check(all(isinstance(v, str) for k, v in meta.items() if k != "steps"), error)
-    if path.name == "definition.md":
+    check(all(isinstance(v, str) for k, v in meta.items() if k not in ("steps", "after")), error)
+    if path.name == "definition.md" or path.parent.name == "revisions":
         check(not {"parent_id", "parent_step"}.intersection(meta), f"旧版父子关系需先迁移：{path}")
-        check(meta.keys() <= {"title", "project", "status", "revision"}, error)
+        keys = {"title", "project", "status", "revision"}
+        if "spec" in meta:
+            keys.update(("spec", "recorded_at"))
+            check(re.fullmatch(r"[1-9]\d*", meta["spec"]) and meta.get("recorded_at"), error)
+            if meta["spec"] != "1":
+                keys.update(CHANGE_FIELDS)
+                check(all(meta.get(key, "").strip() for key in CHANGE_FIELDS), error)
+        check(meta.keys() <= keys, error)
         check(meta.get("title", "").strip() and meta.get("status") in (ACTIVE, *CLOSED), error)
+    elif path.name == "discussion.md":
+        check(meta.keys() == {"revision"}, error)
+    elif path.parent.name == "tickets":
+        validate_ticket(meta)
     else:
-        check(meta.keys() <= {"based_on", "where", "revision", "steps", "phase"}, error)
+        check(meta.keys() <= {"based_on", "parent_basis", "where", "revision", "steps", "phase", "stage"}, error)
         check(re.fullmatch(r"[0-9a-f]{24}", meta.get("based_on", "")), error)
+        if "parent_basis" in meta:
+            check(re.fullmatch(r"[0-9a-f]{16}@[1-9]\d*", meta["parent_basis"]), error)
         check(meta.get("phase", ACTIVE) in PHASES, error)
+        check("stage" not in meta or meta["stage"] in STAGES, error)
         validate_steps(meta.get("steps", []))
     check(re.fullmatch(r"[0-9a-f]{16}", meta.get("revision", "")), error)
     if header_only:
         return meta, "", None
-    # 只有子任务计划时，状态可没有额外的文字说明。
+    # 只有计划引用时，状态可没有额外的文字说明。
     check(body.strip() or ("steps" in meta and body == "\n\n"), error)
     return meta, body.strip(), version(path, meta, body)
 
@@ -130,6 +192,31 @@ def write_file(path, meta, body):
         os.replace(temp.name, path)
     finally:
         Path(temp.name).unlink(missing_ok=True)
+
+
+def subdir(directory, name, *, create=False):
+    path = directory / name
+    if create:
+        path.mkdir(mode=0o700, exist_ok=True)
+    check(not path.is_symlink() and path.is_dir(), f"需要非链接的目录：{path}")
+    return path
+
+
+def read_work(directory):
+    """讨论和 Ticket 可独立改写，纳入同一个乐观锁。旧任务保持原版本格式。"""
+    info, notes, sv = read_file(directory / "state.md")
+    _, discussion, mv = read_file(directory / "discussion.md")
+    tickets, versions = {}, {}
+    for key in references(info.get("steps", []), "ticket_id"):
+        meta, _, tv = read_file(subdir(directory, "tickets") / f"{key}.md")
+        meta.pop("revision")
+        tickets[key] = meta
+        versions[key] = tv
+    if versions:
+        validate_graph(tickets)
+    if versions or discussion:
+        sv = version(directory / "state.md", versions, [sv, mv])
+    return info, notes, sv, tickets, discussion
 
 
 def task_index():
@@ -174,25 +261,67 @@ def definition_body():
     return body
 
 
+def parent_spec(parent_id):
+    """绑定父任务 ID，避免改挂后把同号 Spec 当作原有依据。"""
+    if parent_id:
+        meta, _, _ = read_file(task_dir(parent_id) / "definition.md", header_only=True)
+        if "spec" in meta:
+            return f"{parent_id}@{meta['spec']}"
+    return None
+
+
 def snapshot(directory, parents):
-    definition = directory / "definition.md"
-    before = read_file(definition)
-    state, progress, sv = read_file(directory / "state.md")
-    check(read_file(definition) == before, "读取期间定义已变化，请重读")
-    meta, body, dv = before
+    meta, body, dv = read_file(directory / "definition.md")
+    state, progress, sv, tickets, discussion = read_work(directory)
     stale = bool(state) and state["based_on"] != dv
     meta.pop("revision")
     state.pop("revision", None)
     header = dict(id=directory.name, **meta, version=f"{dv}:{sv}", stale=stale, **state)
+    if tickets:
+        header["tickets"] = tickets
+    if discussion:
+        header["discussion"] = True
     if directory.name in parents:
         header["parent_id"] = parents[directory.name]
-    return header, body, progress
+        current = parent_spec(header["parent_id"])
+        if current:
+            header["parent_spec"] = current
+    if meta["status"] == ACTIVE and "parent_basis" in state and state["parent_basis"] != header.get("parent_spec"):
+        header["parent_review"] = True
+    return header, body, progress, discussion
+
+
+def spec_fields(number):
+    return dict(spec=str(number), recorded_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+
+def revision(directory, number):
+    path = subdir(directory, "revisions") / f"v{number}.md"
+    meta, body, _ = read_file(path)
+    check(meta.get("spec") == str(number), f"Spec 历史版本不匹配：{path}")
+    return meta, body
+
+
+def history(args):
+    directory = task_dir(args.id)
+    with locked(directory, shared=True):
+        current, body, _ = read_file(directory / "definition.md")
+        check("spec" in current, "该任务尚无正式 Spec")
+        latest = int(current["spec"])
+        check(args.spec is None or 1 <= args.spec <= latest, "没有指定的 Spec 版本")
+        for n in ([args.spec] if args.spec else range(1, latest + 1)):
+            meta, text = (current, body) if n == latest else revision(directory, n)
+            emit(**{k: meta[k] for k in ("spec", "recorded_at", *CHANGE_FIELDS) if k in meta})
+            if args.spec:
+                print(text.partition(ORIGINAL_SEPARATOR)[0])
 
 
 def create(args):
     check(args.title.strip(), "标题不能为空")
     body = definition_body()
     meta = dict(title=args.title, project=args.project, status=ACTIVE)
+    if args.spec:
+        meta.update(spec_fields(1))
     task_id = secrets.token_hex(8)
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     with locked(ROOT):
@@ -203,17 +332,46 @@ def create(args):
     emit(id=task_id, **meta)
 
 
+def show_ticket_definition(directory, key):
+    # 只查计划引用和指定契约，避免把交接、实施结论或其他 Ticket 带入独立审查。
+    with locked(ROOT, shared=True), locked(directory, shared=True):
+        state, _, _ = read_file(directory / "state.md", header_only=True)
+        check(key in references(state.get("steps", []), "ticket_id"), "计划中没有指定的 Ticket")
+        meta, _, _ = read_file(directory / "definition.md", header_only=True)
+        check("spec" in meta, "Ticket 所属任务缺少正式 Spec，请核对任务定义")
+        ticket, body, _ = read_file(subdir(directory, "tickets") / f"{key}.md")
+    contract = {field: ticket[field] for field in ("title", "spec", "after")}
+    emit(id=directory.name, spec=meta["spec"], ticket_id=key, ticket=contract)
+    print(body)
+
+
 def show(args):
     directory = task_dir(args.id)
     if args.definition_only:
+        if args.ticket is not None:
+            return show_ticket_definition(directory, args.ticket)
         meta, body, _ = read_file(directory / "definition.md")
         meta.pop("revision")
         header = dict(id=args.id, **meta)
         progress = ""
     else:
-        with locked(ROOT, shared=True):
+        with locked(ROOT, shared=True), locked(directory, shared=True):
             _, parents = task_index()
-            header, body, progress = snapshot(directory, parents)
+            header, body, progress, discussion = snapshot(directory, parents)
+            if args.discussion or args.ticket is not None:
+                fields = ("id", "status", "version", "spec", "stale", "parent_id", "parent_spec",
+                          "parent_basis", "parent_review")
+                view = {k: header[k] for k in fields if k in header}
+                if args.discussion:
+                    check(discussion, "该任务没有独立的决策地图")
+                    emit(**view)
+                    print(discussion)
+                else:
+                    check(args.ticket in header.get("tickets", {}), "计划中没有指定的 Ticket")
+                    _, text, _ = read_file(subdir(directory, "tickets") / f"{args.ticket}.md")
+                    emit(**view, ticket_id=args.ticket, ticket=header["tickets"][args.ticket])
+                    print(text)
+                return
     emit(**header)
     if args.current_only:
         body = body.partition(ORIGINAL_SEPARATOR)[0]
@@ -222,7 +380,7 @@ def show(args):
         if header["status"] != ACTIVE:
             print("\n## 历史状态（以用户收尾决定为准）")
         elif header["stale"]:
-            print("\n## 旧状态（定义或归属已变化，按影响复核后再使用）")
+            print("\n## 待复核状态（可接续复核，旧结论须核实后再使用）")
         else:
             print("\n## 工作状态")
         print("\n" + progress)
@@ -239,18 +397,39 @@ def plan_phase(remaining, done):
 
 
 def summarize(header, summaries):
-    row = {k: header[k] for k in ("id", "title", "status", "parent_id") if k in header}
+    row = {k: header[k] for k in ("id", "title", "status", "parent_id", "stage", "spec") if k in header}
     items = []
+    tickets = header.get("tickets", {})
+    if header.get("parent_review"):
+        # 先核对共享约束。保留本任务的进度和证据，暂不推荐开工项。
+        row["parent_review"] = True
+    elif tickets and not header["stale"] and header["status"] == ACTIVE:
+        row["ready"] = []
     for step in header.get("steps", []):
         if isinstance(step, list):
             if not header["stale"]:
                 items.append(dict(phase=step[0], name=step[1]))
             continue
+        if "ticket_id" in step:
+            key = step["ticket_id"]
+            ticket = tickets[key]
+            if ticket["phase"] == "已取消":
+                row.setdefault("cancelled", []).append(dict(id=key, title=ticket["title"]))
+            elif not header["stale"]:
+                waiting = [dep for dep in ticket["after"] if tickets[dep]["phase"] != "已完成"]
+                item = dict(id=key, title=ticket["title"], phase=ticket["phase"])
+                if waiting:
+                    item["waiting_for"] = waiting
+                elif ticket["phase"] == "未开始" and "ready" in row:
+                    row["ready"].append(key)
+                items.append(item)
+            continue
         child = summaries[step["task_id"]]
         if child["status"] == "已取消":
             row.setdefault("cancelled", []).append(dict(id=child["id"], title=child["title"]))
             continue
-        items.append({k: child[k] for k in ("id", "title", "phase", "done", "total", "stale") if k in child})
+        fields = ("id", "title", "stage", "phase", "done", "total", "stale", "parent_review")
+        items.append({k: child[k] for k in fields if k in child})
 
     row["phase"] = header["status"]
     if header["stale"]:
@@ -259,7 +438,7 @@ def summarize(header, summaries):
         remaining = [item["phase"] for item in items if item["phase"] != "已完成"]
         row.update(done=len(items) - len(remaining), total=len(items))
         if header["status"] == ACTIVE:
-            row["phase"] = plan_phase(remaining, row["done"])
+            row["phase"] = header.get("phase", plan_phase(remaining, row["done"]))
     elif header["status"] == ACTIVE:
         row["phase"] = header.get("phase", ACTIVE)
     row["items"] = items
@@ -275,7 +454,9 @@ def progress(args):
         headers = {}
         for task_id in order:
             check(task_id not in headers, "任务引用存在环")
-            header, _, _ = snapshot(task_dir(task_id), parents)
+            directory = task_dir(task_id)
+            with locked(directory, shared=True):
+                header, _, _, _ = snapshot(directory, parents)
             headers[task_id] = header
             order.extend(references(header.get("steps", [])))
         rows = {}
@@ -287,15 +468,15 @@ def progress(args):
 
 def editable(directory, expected):
     meta, current, dv = read_file(directory / "definition.md")
-    info, notes, sv = read_file(directory / "state.md")
+    info, notes, sv, tickets, _ = read_work(directory)
     check(expected == f"{dv}:{sv}", "版本冲突，重读定义和状态后再合并")
     check(meta["status"] == ACTIVE, "任务已结束，不能继续写入")
-    return meta, current, dv, info, notes
+    return meta, current, dv, info, notes, tickets
 
 
 def plan(task_id, expected):
     directory = task_dir(task_id)
-    _, _, dv, info, notes = editable(directory, expected)
+    _, _, dv, info, notes, _ = editable(directory, expected)
     check(not info or info["based_on"] == dv, "请先复核父任务的旧状态和计划")
     info["based_on"] = dv
     info.setdefault("steps", [])
@@ -351,49 +532,154 @@ def change_link(args):
     emit(id=args.id, child=args.child, command=args.command)
 
 
+def save_definition(directory, args, meta, current, body):
+    previous, _, original = current.partition(ORIGINAL_SEPARATOR)
+    if args.command == "publish":
+        check("spec" not in meta, "已有正式 Spec，请按用户明确指令使用 revise")
+        meta.update(spec_fields(1))
+    elif "spec" in meta:
+        changes = {key: getattr(args, key) for key in CHANGE_FIELDS}
+        check(all(value and value.strip() for value in changes.values()),
+              "修订 Spec 须提供 --change、--reason、--decision、--impact")
+        check(previous != body, "当前 Spec 内容未变化")
+        number = int(meta["spec"])
+        # 先保存旧版，再原子替换当前定义。历史查询只认当前版本号之前的归档。
+        archive = subdir(directory, "revisions", create=True) / f"v{number}.md"
+        if archive.exists() or archive.is_symlink():
+            saved, text = revision(directory, number)
+            check(text == current and all(saved.get(k) == v for k, v in meta.items() if k != "revision"),
+                  "已有归档与当前 Spec 不一致，请先核对")
+        else:
+            write_file(archive, meta, current)
+        meta.update(spec_fields(number + 1), **changes)
+    else:
+        check(all(getattr(args, key) is None for key in CHANGE_FIELDS), "尚无正式 Spec，请先使用 publish")
+    original = original or previous
+    if original != body:
+        body += ORIGINAL_SEPARATOR + original
+    write_file(directory / "definition.md", meta, body)
+
+
+def save_ticket(directory, args, spec, body, dv, info, notes, tickets):
+    key = args.ticket_id
+    check(spec, "先生成正式 Spec，再拆分实施 Ticket")
+    check(TICKET_ID.fullmatch(key), "Ticket ID 从 T01 起，如 T01、T02、T100")
+    check(all(isinstance(step, dict) for step in info.get("steps", [])), "请先核对并清理旧普通步骤")
+    new = key not in tickets
+    if new:
+        check(body and args.title, "新增 Ticket 需要 --title 和交付、验收及验证说明正文")
+        ticket = dict(phase="未开始", after=[])
+    else:
+        ticket = tickets[key]
+        check(ticket["phase"] != "已取消", "已取消的 Ticket 仅供回顾，请使用新 ID")
+    phase = args.phase or ticket["phase"]
+    if phase != ticket["phase"]:
+        ticket.pop("note", None)
+        ticket.pop("evidence", None)
+    if phase == "已完成" and (body or args.phase or ticket.get("spec") != spec):
+        check(args.evidence, "确认完成或改变交付依据须提供验证证据，或先重新打开")
+    ticket.update(spec=spec, phase=phase)
+    for field in ("title", "after", "note", "evidence"):
+        value = getattr(args, field)
+        if value is not None:
+            ticket[field] = value
+    tickets[key] = ticket
+    validate_graph(tickets)
+    path = subdir(directory, "tickets", create=new) / f"{key}.md"
+    if not new:
+        write_file(path, ticket, body or read_file(path)[1])
+        return
+    check(not path.exists() and not path.is_symlink(), f"发现未关联的 Ticket 文件，请先核对：{path}")
+    info.setdefault("steps", []).append({"ticket_id": key})
+    info.setdefault("based_on", dv)  # 修改计划不能替代对旧状态的复核。
+    info.pop("phase", None)
+    write_file(path, ticket, body)
+    try:
+        write_file(directory / "state.md", info, notes)
+    except OSError:
+        path.unlink()
+        raise
+
+
+def update_state(args, info, dv, spec, tickets):
+    stale = bool(info) and info["based_on"] != dv
+    if args.keep_stale:
+        check(stale, "仅在状态待复核时用 --keep-stale 保存交接")
+        check(not (args.rechecked or args.stage or args.phase or args.step or args.clear_steps
+                   or args.where is not None or args.parent_spec is not None or args.clear_parent_spec),
+              "--keep-stale 只能替换交接正文")
+        return
+    if stale:
+        check(args.rechecked, "定义或归属已变化，交接用 --keep-stale，完成复核后用 --rechecked")
+        # 旧版的审查或待验收阶段可能已经失效，复核时重新指定。
+        if info.pop("stage", None):
+            info.pop("phase", None)
+    if args.parent_spec is not None:
+        _, parents = task_index()
+        check(args.parent_spec == parent_spec(parents.get(args.id)), "请核实当前父任务及其正式 Spec 版本")
+        info["parent_basis"] = args.parent_spec
+    elif args.clear_parent_spec:
+        info.pop("parent_basis", None)
+    if args.where is not None:
+        info["where"] = args.where
+    if args.stage:
+        info["stage"] = args.stage
+        info.pop("phase", None)
+    if args.step:
+        kinds = {"子任务": "task_id", "Ticket": "ticket_id"}
+        steps = [{kinds[phase]: name} if phase in kinds else [phase, name] for phase, name in args.step]
+        validate_steps(steps)
+        previous = info.get("steps", [])
+        check(set(references(steps)) == set(references(previous)),
+              "进度更新必须保留全部子任务，变更关联请使用 link 或 unlink")
+        check(set(references(steps, "ticket_id")) == set(tickets), "请保留全部 Ticket 引用，变更使用 ticket")
+        # 两类引用已核对一致。普通步骤也只换顺序时，保留阶段的显式状态。
+        if not info.get("stage") or ordinary_steps(steps) != ordinary_steps(previous):
+            info.pop("phase", None)
+        info["steps"] = steps
+    elif args.clear_steps:
+        info["steps"] = [s for s in info.get("steps", []) if isinstance(s, dict)]
+    if spec:
+        check(all(isinstance(step, dict) for step in info.get("steps", [])),
+              "正式计划只含 Ticket 和子任务，请先核对旧步骤并用 --clear-steps 清理")
+    if args.phase:
+        if not info.get("stage"):
+            for step in info.get("steps", []):
+                check(isinstance(step, dict), "已有步骤时请更新步骤状态，或用 --clear-steps 清空普通步骤")
+                if "ticket_id" in step:
+                    check(tickets[step["ticket_id"]]["phase"] == "已取消", "请更新 Ticket 或指定工作阶段")
+                else:
+                    child, _, _ = read_file(task_dir(step["task_id"]) / "definition.md", header_only=True)
+                    check(child["status"] == "已取消", "仍有计入进度的子任务，请按计划汇总")
+        info["phase"] = args.phase
+    info["based_on"] = dv
+
+
 def change(args):
     directory = task_dir(args.id)
-    if args.command == "revise":
+    if args.command in ("publish", "revise"):
         body = definition_body()
-    elif args.command == "update":
+    elif args.command in ("update", "discussion"):
         body = input_body()
+    elif args.command == "ticket":
+        body = "" if sys.stdin.isatty() else sys.stdin.read().strip()
 
-    # 关系统一加排他锁。不同任务的进展更新可并行，不能与改挂交错。
-    with locked(ROOT, shared=args.command != "close"), locked(directory):
+    # 确认共享契约时，避免父任务在版本核对和保存之间修订。
+    exclusive = args.command == "close" or (args.command == "update" and args.parent_spec is not None)
+    with locked(ROOT, shared=not exclusive), locked(directory):
         definition = directory / "definition.md"
         state = directory / "state.md"
-        meta, current, dv, info, _ = editable(directory, args.version)
+        meta, current, dv, info, notes, tickets = editable(directory, args.version)
         if args.command == "update":
-            check(not info or info["based_on"] == dv or args.rechecked,
-                  "定义或归属已变化，按影响复核后才能使用 --rechecked")
-            if args.where is not None:
-                info["where"] = args.where
-            if args.step:
-                steps = [{"task_id": name} if phase == "子任务" else [phase, name]
-                         for phase, name in args.step]
-                validate_steps(steps)
-                check(set(references(steps)) == set(references(info.get("steps", []))),
-                      "进度更新必须保留全部子任务，变更关联请使用 link 或 unlink")
-                info.pop("phase", None)
-                info["steps"] = steps
-            elif args.clear_steps:
-                info["steps"] = [s for s in info.get("steps", []) if isinstance(s, dict)]
-            if args.phase:
-                for step in info.get("steps", []):
-                    check(isinstance(step, dict), "已有步骤时请更新步骤状态，或用 --clear-steps 清空普通步骤")
-                    path = task_dir(step["task_id"]) / "definition.md"
-                    child, _, _ = read_file(path, header_only=True)
-                    check(child["status"] == "已取消", "仍有计入进度的子任务，请按计划汇总")
-                info["phase"] = args.phase
-            info["based_on"] = dv
+            update_state(args, info, dv, meta.get("spec"), tickets)
             write_file(state, info, body)
-        elif args.command == "revise":
-            # 首次变化才单独保留原始定义，以后只替换当前部分。
-            _, _, original = current.partition(ORIGINAL_SEPARATOR)
-            original = original or current
-            if original != body:
-                body += ORIGINAL_SEPARATOR + original
-            write_file(definition, meta, body)
+        elif args.command == "discussion":
+            check("spec" not in meta, "Spec 已生成，原决策地图仅供回顾")
+            write_file(directory / "discussion.md", {}, body)
+        elif args.command == "ticket":
+            save_ticket(directory, args, meta.get("spec"), body, dv, info, notes, tickets)
+        elif args.command in ("publish", "revise"):
+            save_definition(directory, args, meta, current, body)
         elif args.command == "close":
             meta["status"] = args.result
             write_file(definition, meta, current)
@@ -408,6 +694,7 @@ def main():
     new = commands.add_parser("create", help="按用户要求建任务，标准输入提供定义")
     new.add_argument("title")
     new.add_argument("--project", default="")
+    new.add_argument("--spec", action="store_true", help="讨论已完成，正文直接作为正式 Spec v1")
     for name, help_text in (("link", "追加子任务或原位替换普通步骤"), ("unlink", "解除子任务关联")):
         link = commands.add_parser(name, help=help_text, allow_abbrev=False)
         link.add_argument("id", help="父任务 ID")
@@ -416,26 +703,53 @@ def main():
         if name == "link":
             link.add_argument("--replace", type=int, help="按完整计划中的位置替换普通步骤，从 1 开始")
             link.add_argument("--from", dest="source", nargs=2, metavar=("原父ID", "原父版本"), help="改挂已有子任务")
-    summary = commands.add_parser("progress", help="按直接步骤和子任务汇总进度")
+    summary = commands.add_parser("progress", help="按本层 Ticket 和子任务汇总进度")
     summary.add_argument("id")
     summary.add_argument("--tree", action="store_true", help="逐层展开后代任务")
     view = commands.add_parser("show", help="读取定义、状态和写入所需的双版本")
     view.add_argument("id")
-    view.add_argument("--definition-only", action="store_true", help="仅读定义，不读工作状态")
+    view.add_argument("--definition-only", action="store_true", help="仅输出任务定义或指定 Ticket 的契约")
+    scope = view.add_mutually_exclusive_group()
+    scope.add_argument("--discussion", action="store_true", help="仅读决策地图")
+    scope.add_argument("--ticket", help="读取指定 Ticket，加 --definition-only 略去执行状态和证据")
     view.add_argument("--current-only", action="store_true", help="省略创建时的定义，可与 --definition-only 合用")
-    for name, help_text in (("update", "替换工作状态"), ("revise", "按用户决定修订定义"),
+    log = commands.add_parser("history", help="查看逐次 Spec 变更或指定版本")
+    log.add_argument("id")
+    log.add_argument("--spec", type=int, metavar="N")
+    for name, help_text in (("update", "替换工作状态"), ("revise", "按用户决定修订定义或 Spec"),
+                            ("publish", "将已讨论完成的方案首次写为 Spec"), ("discussion", "替换决策地图"),
+                            ("ticket", "新增或更新实施 Ticket"),
                             ("close", "按用户决定结束任务")):
         edit = commands.add_parser(name, help=help_text, allow_abbrev=False)
         edit.add_argument("id")
         edit.add_argument("version", help="最近一次读取当前定义和状态的 show 返回的 version")
         if name == "update":
             edit.add_argument("--where", help="项目、工作区或分支定位线索")
+            edit.add_argument("--keep-stale", action="store_true", help="仅替换待复核的交接正文，保留原依据")
             edit.add_argument("--rechecked", action="store_true", help="已根据新定义复核旧状态")
-            edit.add_argument("--phase", choices=PHASES, help="没有可计数项时的当前状态")
+            parent = edit.add_mutually_exclusive_group()
+            parent.add_argument("--parent-spec", metavar="父ID@版本", help="记录已核对的共享契约依据")
+            parent.add_argument("--clear-parent-spec", action="store_true", help="确认不再依赖父任务 Spec")
+            edit.add_argument("--stage", choices=STAGES, help="当前开发阶段")
+            edit.add_argument("--phase", choices=PHASES, help="当前阶段或没有可计数项时的工作状态")
             steps = edit.add_mutually_exclusive_group()
             steps.add_argument("--step", nargs=2, action="append", metavar=("状态", "名称"),
-                               help="传入完整有序步骤，引用写作 --step 子任务 ID，省略则沿用原计划")
-            steps.add_argument("--clear-steps", action="store_true", help="清空本地步骤，保留子任务")
+                               help="按顺序列全 --step Ticket T01、--step 子任务 ID 或普通任务步骤")
+            steps.add_argument("--clear-steps", action="store_true", help="仅清理普通步骤，保留全部引用")
+        if name == "revise":
+            edit.add_argument("--change", help="变更前后差异")
+            edit.add_argument("--reason", help="变更原因")
+            edit.add_argument("--decision", help="用户明确指令的依据")
+            edit.add_argument("--impact", help="受影响的计划、契约和验证")
+        if name == "ticket":
+            edit.add_argument("ticket_id")
+            edit.add_argument("--title")
+            edit.add_argument("--phase", choices=TICKET_PHASES)
+            edit.add_argument("--note", help="阻塞、待决事项或取消原因")
+            edit.add_argument("--evidence", help="技术完成的验证证据")
+            deps = edit.add_mutually_exclusive_group()
+            deps.add_argument("--after", nargs="+", help="替换前置 Ticket 列表")
+            deps.add_argument("--clear-after", dest="after", action="store_const", const=[], help="移除全部依赖")
         if name == "close":
             edit.add_argument("result", choices=CLOSED)
     args = parser.parse_args()
@@ -445,9 +759,13 @@ def main():
     elif args.command == "create":
         create(args)
     elif args.command == "show":
+        if args.definition_only and args.discussion:
+            view.error("--definition-only 不能与 --discussion 同用")
         show(args)
     elif args.command == "progress":
         progress(args)
+    elif args.command == "history":
+        history(args)
     elif args.command in ("link", "unlink"):
         change_link(args)
     else:

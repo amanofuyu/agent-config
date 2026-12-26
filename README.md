@@ -104,7 +104,7 @@ cd ~/projects/agent-config
 
 编辑已有源文件无需重新安装。新增技能时，将包含 `SKILL.md` 的完整目录放入 `skills/`，重新运行安装和检查命令。
 
-`check.sh` 检查源文件及链接。任务脚本使用隔离的临时主目录测试。
+`check.sh` 检查源文件及链接。在仓库根目录运行以下命令，统一执行 `tests/` 下的任务脚本测试，覆盖旧任务兼容、父子关系、Spec 修订、Ticket 依赖与返工等行为。测试使用隔离的临时目录，不读写个人任务记录。
 
 ```bash
 python3 -B -m unittest discover -s tests -v
