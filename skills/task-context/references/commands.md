@@ -7,7 +7,7 @@
 | 参数 | 返回内容 |
 | --- | --- |
 | `find [关键词 ...]` | 按 ID、标题、项目、工作区线索匹配全部关键词，返回定位信息和已有归属。省略关键词列出全部 |
-| `show ID [--current-only] [--definition-only]` | 前者略去创建目标，后者仅读定义。默认首行含 `version`、`stale`、已有计划和 Ticket 摘要，后接定义和状态正文 |
+| `show ID [--current-only] [--definition-only]` | 单用 `--current-only` 仅略去创建目标，仍含完整状态。`--definition-only` 仅读定义。默认首行含 `version`、`stale`、已有计划和 Ticket 摘要，后接定义和状态正文 |
 | `show ID --discussion` | 单独读取决策地图，生成 Spec 后仅供回顾 |
 | `show ID --ticket T01` | 读取指定 Ticket 的元数据、验证证据和正文 |
 | `show ID --ticket T01 --definition-only` | 独立审查用。仅返回任务和 Ticket ID、当前 Spec 版本、该项依据的 Spec 版本、标题、前置 ID 和契约正文。两个版本不同时核对相关变更 |

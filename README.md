@@ -38,38 +38,55 @@
 
 ## 配置分工
 
-| 位置 | 职责 |
-| --- | --- |
-| [全局 AGENTS.md](global/AGENTS.md) | 跨项目通用的协作规则 |
-| [dev-workflow](skills/dev-workflow/SKILL.md) | 按需启用的开发方法 |
-| [task-context](skills/task-context/SKILL.md) | 任务、进度和跨会话接续 |
-| [knowledge-base](skills/knowledge-base/SKILL.md) | 检索和维护个人长期工作知识 |
-| [find-skills](skills/find-skills/SKILL.md) | 查找和评估技能 |
-
-项目自身维护业务知识、架构、工程约束和验收要求。
+[全局规则](global/AGENTS.md) 约定跨项目协作、授权、记录和验证边界。项目维护自己的业务知识、架构、工程约束和验收要求。每项技能独立提供一种工作方法。
 
 ## 使用方式
 
-### 开发协作
+平时直接描述需求，例如「先分析国内用户遇到的问题」「按刚才确认的方案实施」「只审查这次改动，不要修复」。AI 可以直接完成工作，或按需使用允许自动调用的技能。是否可以写入、实施或分派，按用户要求和实际操作分别判断。
 
-通过 `$dev-workflow` 为当前工作启用开发流程，可以指定范围和起止阶段。
+不知道从哪开始时，只需记住一个入口。例如 `$dev-workflow 我想重新讨论产品定位和一期范围，该从哪里开始？` 它会结合目标推荐工作方式。已有明确方向时可以跳过指引。
 
-- `$dev-workflow 调整导出格式，先出方案。`
-- `按刚才确认的方案实施。`
-- `只审查这次改动，不要修复。`
+### 用户手动调用
 
-继续同一工作时无需重复调用。临时问答和其他任务不改变原来的选择。可以随时调整或停用流程。
+在消息中选择相应的 `$技能名`。每个入口都可单独使用，无需按顺序走完。手动技能在 `agents/openai.yaml` 中设置 `policy.allow_implicit_invocation: false`。AI 可以推荐这些入口，不会因提及、任务阶段或历史调用而自动启动。
+
+| 入口 | 适合的目标 |
+| --- | --- |
+| [`$dev-workflow`](skills/dev-workflow/SKILL.md) | 选择工作方式，判断哪些步骤可以省略 |
+| [`$wayfinder`](skills/wayfinder/SKILL.md) | 探索需求，理清方向、范围和决定之间的依赖 |
+| [`$grill`](skills/grill/SKILL.md) | 围绕一个具体方案进行多轮深入访谈 |
+| [`$to-spec`](skills/to-spec/SKILL.md) | 将确认的决定整理为正式 Spec 或按授权修订 |
+| [`$to-tickets`](skills/to-tickets/SKILL.md) | 从有效 Spec 拆出可独立验证的交付项 |
+| [`$implement`](skills/implement/SKILL.md) | 系统地实施、集成并验证已确认的方案 |
+| [`$retro`](skills/retro/SKILL.md) | 复盘协作过程、问题来源和上下文使用 |
+| [`$review-agent-rules`](skills/review-agent-rules/SKILL.md) | 审查全局规则、项目约定和技能配置 |
+
+### AI 按需使用
+
+这些技能也可由用户点名。触发条件见各自的 `SKILL.md`。
+
+| 技能 | 使用时机 |
+| --- | --- |
+| [grilling](skills/grilling/SKILL.md) | 当前有一项具体取舍需要澄清，普通问答不展开访谈 |
+| [domain-modeling](skills/domain-modeling/SKILL.md) | 术语、状态或职责歧义会改变行为 |
+| [prototype](skills/prototype/SKILL.md) | 需要体验或测量才能做决定，实验单独核对授权 |
+| [behavior-testing](skills/behavior-testing/SKILL.md) | 选择验证入口、设计行为测试或验证回归 |
+| [diagnosing-bugs](skills/diagnosing-bugs/SKILL.md) | 定位故障并核实修复效果 |
+| [code-review](skills/code-review/SKILL.md) | 用户要求代码审查或风险需要专项检查 |
+| [task-context](skills/task-context/SKILL.md) | 定位和管理任务、进度及跨会话接续 |
+| [knowledge-base](skills/knowledge-base/SKILL.md) | 查阅参考资料和历史依据，维护个人长期知识 |
+| [find-skills](skills/find-skills/SKILL.md) | 用户明确想查找、比较、安装技能或扩充能力 |
 
 ### 任务上下文
 
-创建任务和启用开发流程可以独立使用。
+按需创建任务。没有任务也能讨论、设计、实施和审查。
 
 - `把刚才确定的需求创建为任务 R-12。`
 - `把开发部分拆成子任务。`
 - `继续处理 R-12，先看看进度。`
 - `R-12 验收通过，标记完成。`
 
-已有任务自动维护进度、有效决定和必要的证据入口。新建子任务默认沿用父任务的开发流程，操作授权分别核对。
+可靠定位已有任务后，在写入限制内维护进度、有效决定和证据入口。接续时恢复工作内容和有效约束，旧记录中的流程名称仅供回顾。子任务独立核对契约和授权，不继承技能调用。
 
 子任务在父任务中计为一项，用户确认完成后计入已完成数。进度表示完成项数，不估算工时。
 
