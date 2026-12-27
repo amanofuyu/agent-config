@@ -1,16 +1,26 @@
 ---
 name: prototype
-description: 设计取舍或可行性需要通过交互体验、运行或测量来判断时，规划最小原型或对照实验并按授权验证。
+description: Build a throwaway prototype to answer a design question. Use when the user wants to sanity-check whether a state model or logic feels right, or explore what a UI should look like.
 ---
 
-# 原型和实验
+# Prototype
 
-先用一句话写清要回答的问题、可比较的选择和能够改变决定的可观察结果。查资料或分析现有行为已足够时，到此为止。
+A prototype is **throwaway code that answers a question**. The question decides the shape.
 
-- 比较交互时，用少量可体验状态呈现真正的区别，包括等待、失败或恢复。让用户直接体验需要人判断的部分。
-- 推敲业务逻辑时，用最小可运行模型暴露输入、状态转移和结果。优先覆盖能区分方案的边界场景。
-- 验证性能或技术可行性时，明确基线、负载、环境、指标和结论适用范围，保持条件可比。
+## Pick a branch
 
-只读时仅在会话中推演，不做任何写入。实际制作或运行前核对操作、对象、环境和影响，获准后再实验。隔离临时资源，标明模拟数据、简化项及未验证部分，保护真实数据和环境。需要 E2E 时仍须事先取得明确确认。
+Identify which question is being answered, using the user's prompt, the surrounding code, or by asking if the user is around:
 
-证据足以判断就结束实验，将结论、限制和证据带回对应的待决问题。决定取决于用户体验时等用户判断。只保留会影响正式设计的内容，原型代码另行评估后才可用于实施。按约定清理不再需要的临时资源。
+- **"Does this logic / state model feel right?"** → read [LOGIC.md](LOGIC.md).
+- **"What should this look like?"** → read [UI.md](UI.md).
+
+The two branches produce very different artifacts, so getting this wrong wastes the whole prototype. If the question is genuinely ambiguous and the user isn't reachable, default to whichever branch better matches the surrounding code (a backend module → logic; a page or component → UI) and state the assumption at the top of the prototype.
+
+## Rules that apply to both
+
+1. **Throwaway from day one, and clearly marked as such.** Locate the prototype code close to where it will actually be used (next to the module or page it's prototyping for) so context is obvious, but name it so a casual reader can see it's a prototype, not production. For throwaway UI routes, obey whatever routing convention the project already uses; don't invent a new top-level structure.
+2. **Trivial to run.** A UI prototype starts from one command in the project's task runner: `pnpm <name>`, `python <path>`, `bun <path>`, etc. A logic demo is a single HTML file the user double-clicks. Either way, no thinking required to start it.
+3. **No persistence by default.** State lives in memory. Persistence is the thing the prototype is _checking_, not something it should depend on. If the question explicitly involves a database, hit a scratch DB or a local file with a clear "PROTOTYPE, wipe me" name.
+4. **Skip the polish.** No tests, no error handling beyond what makes the prototype _runnable_, no abstractions. The point is to learn something fast.
+5. **Surface the state.** After every action (logic) or on every variant switch (UI), print or render the full relevant state so the user can see what changed.
+6. **Capture it when done.** 交付本地文件或访问地址，说明验证的问题和结论。获准实施时，将验证过的决定落实到正式代码，主分支只保留正式结果。原型是验证过程的原始材料，获准创建分支和提交时，将完整原型提交到独立的临时分支，并在提交中记录问题和结论。已有相关任务或 Issue 且允许更新时，在其中记录结论和原型位置。
