@@ -12,6 +12,14 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
+DEMO_PROFILE = """\
+interface:
+  display_name: "◇ 写作 · 校对稿件"
+  short_description: "外装 · Demo｜交稿前检查用字、标点和前后表述是否一致。"
+policy:
+  allow_implicit_invocation: false
+"""
+
 
 class InstallScripts(unittest.TestCase):
     def setUp(self):
@@ -35,7 +43,7 @@ class InstallScripts(unittest.TestCase):
         self.git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "初版")
         self.profile = self.repo / "third-party/demo/openai.yaml"
         self.profile.parent.mkdir(parents=True)
-        self.profile.write_text('interface:\n  display_name: "【手动】Demo"\npolicy:\n  allow_implicit_invocation: false\n')
+        self.profile.write_text(DEMO_PROFILE)
         self.manifest = self.repo / "third-party/sources.json"
         self.manifest.write_text(json.dumps({"demo": {
             "repo": "example/tools", "path": "examples/demo", "commit": self.git("rev-parse", "HEAD")
@@ -94,8 +102,54 @@ class InstallScripts(unittest.TestCase):
         self.run_script("install", "demo")
         self.run_script("install", "demo")
         self.run_script("install", "--check", "demo")
-        self.profile.write_text("新的个人配置\n")
-        self.assertEqual((self.link / "agents/openai.yaml").read_text(), "新的个人配置\n")
+        updated = DEMO_PROFILE.replace("校对稿件", "检查措辞")
+        self.profile.write_text(updated)
+        self.assertEqual((self.link / "agents/openai.yaml").read_text(), updated)
+        self.run_script("check", "demo")
+
+    def test_named_check_reports_bad_menu_without_rewriting_it(self):
+        self.run_script("install", "demo")
+        self.run_script("check", "demo")
+        for old, new, field in (
+            ("display_name", "title", "display_name"),
+            ("写作 · ", "", "display_name"),
+            ("写作 · ", "写作 · 校对 · ", "display_name"),
+            ("校对稿件", " ", "display_name"),
+            ("short_description", "description", "short_description"),
+            ("外装", "自有", "short_description"),
+            ("Demo｜", "｜", "short_description"),
+            ("◇", "◆", "allow_implicit_invocation"),
+            ("false", '"false"', "allow_implicit_invocation"),
+            ("interface:", "interface: [", "YAML"),
+        ):
+            with self.subTest(change=(old, new)):
+                broken = DEMO_PROFILE.replace(old, new)
+                self.profile.write_text(broken)
+                error = self.run_script("check", "demo", fails=True)
+                self.assertIn(str(self.profile), error)
+                self.assertIn(field, error)
+                self.assertEqual(self.profile.read_text(), broken)
+
+    def test_personal_menu_and_implicit_default(self):
+        self.run_script("install")
+        profile = self.repo / "skills/retro/agents/openai.yaml"
+        profile.unlink()
+        self.assertIn(str(profile), self.run_script("check", fails=True))
+        self.run_script("check", "demo")
+        manual = DEMO_PROFILE.split("policy:")[0].replace("外装", "自有")
+        profile.write_text(manual)
+        self.assertIn("allow_implicit_invocation", self.run_script("check", fails=True))
+        automatic = manual.replace("◇", "◆")
+        profile.write_text(automatic)
+        self.run_script("check")
+        profile.write_text(automatic + "policy:\n  allow_implicit_invocation: true\n")
+        self.run_script("check")
+
+    def test_check_detects_conflicting_invocation_name(self):
+        self.run_script("install", "demo")
+        skill = self.vendor / "SKILL.md"
+        skill.write_text("---\nname: retro\n---\n")
+        self.assertIn(str(skill), self.run_script("check", "demo", fails=True))
 
     def test_remove_requires_explicit_names_and_keeps_profile_for_reinstall(self):
         self.run_script("install")

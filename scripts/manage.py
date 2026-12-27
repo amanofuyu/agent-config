@@ -28,6 +28,52 @@ def regular(path):
             f"需要可读的普通文件：{path}")
 
 
+def read_yaml(path, *, front_matter=False):
+    # 只有检查需要解析 YAML。安装和移除仍只依赖 Python 标准库。
+    try:
+        import yaml
+    except ModuleNotFoundError as exc:
+        raise ValueError("检查技能需要 PyYAML，Ubuntu 可安装 python3-yaml") from exc
+
+    text = path.read_text()
+    if front_matter:
+        header = re.match(r"---[ \t]*\n(.*?)^---[ \t]*$", text, re.MULTILINE | re.DOTALL)
+        require(header, f"{path} 缺少 YAML 文件头")
+        text = header[1]
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{path} 的 YAML 无效：{exc}") from exc
+    require(isinstance(data, dict), f"{path} 的 YAML 应为键值映射")
+    return data
+
+
+def check_skill(skill, profile, source):
+    # 安装入口按目录命名，实际调用名来自文件头。两者一致才能沿用入口的重名检查。
+    definition = skill / "SKILL.md"
+    name = read_yaml(definition, front_matter=True).get("name")
+    require(name == skill.name, f"{definition} 的 name 应为 {skill.name}，实际为 {name!r}")
+
+    data = read_yaml(profile)
+    interface = data.get("interface")
+    policy = data.get("policy", {})
+    require(isinstance(interface, dict), f"{profile} 需要 interface 配置")
+    require(isinstance(policy, dict), f"{profile} 的 policy 应为键值映射")
+
+    def menu_field(key, pattern, example):
+        value = interface.get(key)
+        match = re.fullmatch(pattern, value) if isinstance(value, str) else None
+        require(match and all(s == s.strip() for s in match.groups()),
+                f"{profile} 的 {key} 格式应为{example}")
+        return value
+
+    title = menu_field("display_name", r"[◇◆] [^\s·｜]+ · ([^·｜\n]+)", "「◇ 分类 · 中文用途」或「◆ 分类 · 中文用途」")
+    menu_field("short_description", rf"{source} · ([^｜\n]+)｜([^｜\n]+)", f"「{source} · 原名｜选用场景」")
+    implicit = policy.get("allow_implicit_invocation", True)
+    require(isinstance(implicit, bool) and implicit == title.startswith("◆"),
+            f"{profile} 的菜单符号与 policy.allow_implicit_invocation 不符，◇ 仅手动，◆ 允许按需调用")
+
+
 def managed(skill):
     marker = skill / ".agent-config"
     return (not skill.is_symlink() and not marker.is_symlink()
@@ -89,6 +135,11 @@ def main(action, *names):
         for skill in personal:
             directory(skill)
             regular(skill / "SKILL.md")
+            if action == "check":
+                profile = skill / "agents/openai.yaml"
+                directory(profile.parent)
+                regular(profile)
+                check_skill(skill, profile, "自有")
             links.append((skill, skills / skill.name))
 
         if action == "check":
@@ -116,6 +167,8 @@ def main(action, *names):
             regular(profile)
             if skill.exists():
                 regular(skill / "SKILL.md")
+                if action == "check":
+                    check_skill(skill, profile, "外装")
                 links.append((profile, config))
             else:
                 require(action == "install", f"未安装 {name}，可运行 ./scripts/install.sh {name}")

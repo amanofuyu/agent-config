@@ -90,7 +90,7 @@ Matt Pocock 的通用技能直接安装原版。需要适配本地环境时，�
 
 ## 安装与检查
 
-在 WSL 中使用 Bash、Git 和 Python 3.9 及以上版本。脚本测试还需要 PyYAML，Ubuntu 可安装 `python3-yaml`。首次安装第三方技能需要访问 GitHub。
+在 WSL 中使用 Bash、Git 和 Python 3.9 及以上版本。检查和脚本测试还需要 PyYAML，Ubuntu 可安装 `python3-yaml`。首次安装第三方技能需要访问 GitHub。
 
 ```bash
 cd ~/projects/agent-config
@@ -98,7 +98,9 @@ cd ~/projects/agent-config
 ./scripts/check.sh
 ```
 
-不传名称时，安装和检查覆盖全局规则、自有技能和清单中的所有第三方技能。检查只读，可离线运行。已有安装会复用，缺失的软链接可通过再次安装补齐。同名文件、目录或指向其他位置的链接会阻止操作，请先核对并备份移走。
+不传名称时，安装和检查覆盖全局规则、自有技能和清单中的所有外装技能。检查只读，可离线运行。它会核对软链接、`SKILL.md` 的 `name` 与目录名是否一致，以及菜单格式、来源和符号是否符合配置。
+
+已有安装会复用，缺失的软链接可通过再次安装补齐。同名文件、目录或指向其他位置的链接会阻止操作，请先核对并备份移走。
 
 通过路径检查后，脚本先链接全局规则和自有技能，再逐个安装第三方技能。下载失败时保留已完成的安装，解决问题后重跑即可。`skills/` 下的隐藏目录会被忽略。
 
@@ -110,7 +112,7 @@ cd ~/projects/agent-config
 | `vendor/<第三方技能名>/` | `~/.agents/skills/<第三方技能名>` |
 | `third-party/<第三方技能名>/openai.yaml` | `vendor/<第三方技能名>/agents/openai.yaml` |
 
-安装后请保留仓库位置。编辑源文件无需重新安装。新增自有技能时，将包含 `SKILL.md` 的完整目录放入 `skills/`，再运行安装和检查命令。
+安装后请保留仓库位置。修改菜单后运行 `./scripts/check.sh` 即可，无需重新安装。新增自有技能时，将包含 `SKILL.md` 和 `agents/openai.yaml` 的完整目录放入 `skills/`，再运行安装和检查命令。
 
 ### 单独管理第三方技能
 
