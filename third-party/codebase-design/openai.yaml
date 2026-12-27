@@ -1,0 +1,3 @@
+interface:
+  display_name: "◆ 研发 · 模块设计"
+  short_description: "外装 · Codebase Design｜设计模块边界和公开接口，让复杂逻辑易于调用和测试。"

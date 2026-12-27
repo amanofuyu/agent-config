@@ -14,6 +14,16 @@
     "path": "skills/brand-naming",
     "commit": "4a0a8b5b7a0f64bf0fc551978a18a591670a5223"
   },
+  "codebase-design": {
+    "repo": "mattpocock/skills",
+    "path": "skills/engineering/codebase-design",
+    "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194"
+  },
+  "diagnosing-bugs": {
+    "repo": "mattpocock/skills",
+    "path": "skills/engineering/diagnosing-bugs",
+    "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194"
+  },
   "emil-design-eng": {
     "repo": "emilkowalski/skills",
     "path": "skills/emil-design-eng",
@@ -23,6 +33,11 @@
     "repo": "anthropics/skills",
     "path": "skills/frontend-design",
     "commit": "719bc4d770751e89b8937629f83a2f87bcdef070"
+  },
+  "grilling": {
+    "repo": "mattpocock/skills",
+    "path": "skills/productivity/grilling",
+    "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194"
   },
   "impeccable": {
     "repo": "pbakaus/impeccable",
@@ -38,6 +53,11 @@
     "repo": "zseven-w/craft-skills",
     "path": "skills/logo-semantic-fusion",
     "commit": "01c8ffe0bc94cfe1dbfc7e1de537399253d04f39"
+  },
+  "tdd": {
+    "repo": "mattpocock/skills",
+    "path": "skills/engineering/tdd",
+    "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194"
   },
   "ui-ux-pro-max": {
     "repo": "nextlevelbuilder/ui-ux-pro-max-skill",

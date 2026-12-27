@@ -1,6 +1,6 @@
 # 第三方技能管理
 
-[安装清单](sources.json)用技能调用名作键，每项记录 GitHub 仓库 `repo`、含 `SKILL.md` 的目录 `path` 和固定提交 `commit`。技能目录应与调用名同名，内容应能独立使用，不能包含软链接。
+[安装清单](sources.json)用技能调用名作键，每项记录 GitHub 仓库 `repo`、含 `SKILL.md` 的目录 `path` 和固定提交 `commit`。技能目录应与调用名同名，不能包含软链接。安装脚本只处理指定的技能，不递归安装其他技能。
 
 - **迁移已有安装**。先将原目录完整备份到技能搜索路径以外，核对需要保留的配置，再[运行安装](../README.md#单独管理第三方技能)。脚本不会直接接管同名目录。
 - **修改个人配置**。按[技能菜单](../README.md#技能菜单)约定编辑 `<技能名>/openai.yaml`。它是完整配置，安装后通过软链接生效。需要保留的上游提示也放在这里。
@@ -12,8 +12,12 @@
 
 ## Matt Pocock 技能
 
+`grilling`、`diagnosing-bugs`、`tdd` 和 `codebase-design` 直接从清单安装，上游正文和配套文件保持原样。单独安装 `tdd` 时用 `./scripts/install.sh codebase-design tdd`。遇到模块边界或接口设计问题时，`tdd` 会查阅 `codebase-design`。
+
 三个自有适配版以 [mattpocock/skills 的 688f28b](https://github.com/mattpocock/skills/tree/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering) 为基线，保留 [MIT 许可](mattpocock-skills.LICENSE)。升级时将对应的上游同名目录与本地完整目录比较，保留个人菜单和以下环境差异。
 
 - [domain-modeling](../skills/domain-modeling/SKILL.md) 沿用项目的术语表和 ADR 约定，按授权写入和处理旧记录。同步核对 `GLOSSARY-FORMAT.md` 和 `ADR-FORMAT.md`。
 - [prototype](../skills/prototype/SKILL.md) 在当前会话交付文件或地址，实施、建分支、提交和更新已有任务分别按授权处理。同步核对 `LOGIC.md` 和 `UI.md`。
 - [code-review](../skills/code-review/SKILL.md) 可以从项目跟踪系统或本地任务读取需求。工程规范和需求分别独立审查，无法分派时说明未完成的部分。
+
+**从旧的自有版本迁移**　其他机器更新仓库后，用 `readlink` 核对 `~/.agents/skills/` 下的 `grilling`、`diagnosing-bugs` 和 `behavior-testing`。仅对仍指向本仓库已移除的 `skills/<同名目录>` 的失效链接执行 `unlink`，再运行全量安装和检查。原 `$behavior-testing` 入口已撤下，测试驱动开发改用 `$tdd`。其余旧做法见[改写存档](../docs/skill-customizations.md)。

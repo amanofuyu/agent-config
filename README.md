@@ -50,10 +50,10 @@
 
 菜单按用途分一层，格式为 `符号 分类 · 中文用途`。所有技能都可以用 `$技能名` 单独调用。更改菜单名或分类不会改变调用名。
 
-| 符号 | 调用方式 | `policy.allow_implicit_invocation` |
-| --- | --- | --- |
-| ◇ | 仅用户主动调用，AI 可以推荐 | `false` |
-| ◆ | AI 可按 `SKILL.md` 中的条件选用，用户也可点名 | `true` 或省略 |
+| 符号 | 调用方式 | `policy.allow_implicit_invocation` | 配置示例 |
+| --- | --- | --- | --- |
+| ◇ | 仅用户主动调用，AI 可以推荐 | `false` | [`$impeccable`](third-party/impeccable/openai.yaml) |
+| ◆ | AI 可按 `SKILL.md` 中的条件选用，用户也可点名 | `true` 或省略 | [`$grilling`](third-party/grilling/openai.yaml) |
 
 提及技能、切换阶段或过去调用过，都不会自动启动手动技能。
 
@@ -62,6 +62,8 @@
 - `interface.display_name` 写菜单名。优先沿用已有分类，需要新分类时直接写在这里，无需另行登记。
 - `interface.short_description` 写 `来源 · 原名｜选用场景`。来源填「自有」或「外装」，用一句话说明何时选用。
 - 调整调用方式时，同时修改 `policy.allow_implicit_invocation` 和菜单符号。只改文案时保留原有策略和提示词。
+
+Matt Pocock 的通用技能直接安装原版。需要适配本地环境时，保留上游方法和配套文档，在自有技能中维护差异。升级时可对照[版本、适配与旧入口迁移](third-party/README.md#matt-pocock-技能)和[六个技能的旧改写存档](docs/skill-customizations.md)。
 
 ### 任务上下文
 

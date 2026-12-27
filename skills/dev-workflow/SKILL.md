@@ -23,8 +23,8 @@ description: 根据当前情况选择开发技能，规划合适的协作和交�
 
 ## 按需补足方法
 
-- 有局部取舍时用 `grilling`，术语或状态歧义影响判断时用 `domain-modeling`，需要实测才能决定时按授权用 `prototype`。
-- 确定验收入口或编写测试时用 `behavior-testing`，定位故障用 `diagnosing-bugs`，核对需求和工程质量用 `code-review`。排查或审查可以独立结束。
+- 用户希望逐轮深入检验方案时用 `grilling`。一般的局部取舍在当前讨论中解决。推敲领域术语和边界时用 `domain-modeling`，需要体验逻辑模型或界面方案时按授权用 `prototype`。
+- 设计模块边界和公开接口时用 `codebase-design`，采用测试驱动开发时用 `tdd`。定位故障用 `diagnosing-bugs`，独立审查工程规范和需求符合性用 `code-review`。排查或审查可以独立结束。
 - 管理任务与接续用 `task-context`，核实历史依据用 `knowledge-base`。用户明确想寻找或扩充技能时再用 `find-skills`。
 
 例如，已确认的小改动可直接实施和验证。需要多人分批交付时，可建议先整理 Spec 再规划 Ticket。已有可靠规格就省去访谈和重新整理。各项操作按实际授权执行。
