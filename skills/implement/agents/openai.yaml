@@ -1,5 +1,6 @@
 interface:
-  display_name: "【手动】实施与验证"
+  display_name: "◇ 研发 · 实施与验证"
+  short_description: "自有 · Implement｜按已确认的方案完成开发、集成和验证，说明剩余风险。"
 
 policy:
   allow_implicit_invocation: false

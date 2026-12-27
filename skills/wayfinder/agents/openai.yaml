@@ -1,5 +1,6 @@
 interface:
-  display_name: "【手动】需求探索"
+  display_name: "◇ 需求 · 方向探索"
+  short_description: "自有 · Wayfinder｜方向还没定时，梳理目标、范围和相互影响的决定。"
 
 policy:
   allow_implicit_invocation: false

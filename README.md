@@ -46,46 +46,22 @@
 
 不知道从哪开始时，只需记住一个入口。例如 `$dev-workflow 我想重新讨论产品定位和一期范围，该从哪里开始？` 它会结合目标推荐工作方式。已有明确方向时可以跳过指引。
 
-### 用户手动调用
+### 技能菜单
 
-在消息中选择相应的 `$技能名`。每个入口都可单独使用，无需按顺序走完。手动技能在 `agents/openai.yaml` 中设置 `policy.allow_implicit_invocation: false`。AI 可以推荐这些入口，不会因提及、任务阶段或历史调用而自动启动。
+菜单按用途分一层，格式为 `符号 分类 · 中文用途`。所有技能都可以用 `$技能名` 单独调用。更改菜单名或分类不会改变调用名。
 
-| 入口 | 适合的目标 |
-| --- | --- |
-| [`$dev-workflow`](skills/dev-workflow/SKILL.md) | 选择工作方式，判断哪些步骤可以省略 |
-| [`$wayfinder`](skills/wayfinder/SKILL.md) | 探索需求，理清方向、范围和决定之间的依赖 |
-| [`$grill`](skills/grill/SKILL.md) | 围绕一个具体方案进行多轮深入访谈 |
-| [`$to-spec`](skills/to-spec/SKILL.md) | 将确认的决定整理为正式 Spec 或按授权修订 |
-| [`$to-tickets`](skills/to-tickets/SKILL.md) | 从有效 Spec 拆出可独立验证的交付项 |
-| [`$implement`](skills/implement/SKILL.md) | 系统地实施、集成并验证已确认的方案 |
-| [`$retro`](skills/retro/SKILL.md) | 复盘协作过程、问题来源和上下文使用 |
-| [`$review-agent-rules`](skills/review-agent-rules/SKILL.md) | 审查全局规则、项目约定和技能配置 |
+| 符号 | 调用方式 | `policy.allow_implicit_invocation` |
+| --- | --- | --- |
+| ◇ | 仅用户主动调用，AI 可以推荐 | `false` |
+| ◆ | AI 可按 `SKILL.md` 中的条件选用，用户也可点名 | `true` 或省略 |
 
-以下第三方技能也由用户手动调用。仓库记录[安装源](third-party/sources.json)和[个人配置](third-party/)，技能本体安装到本地的 `vendor/`。
+提及技能、切换阶段或过去调用过，都不会自动启动手动技能。
 
-| 入口 | 菜单显示名 |
-| --- | --- |
-| [`$emil-design-eng`](third-party/emil-design-eng/openai.yaml) | 【手动】Emil Design Eng |
-| [`$frontend-design`](third-party/frontend-design/openai.yaml) | 【手动】Frontend Design |
-| [`$impeccable`](third-party/impeccable/openai.yaml) | 【手动】Impeccable |
-| [`$ui-ux-pro-max`](third-party/ui-ux-pro-max/openai.yaml) | 【手动】UI UX Pro Max |
-| [`$web-design-guidelines`](third-party/web-design-guidelines/openai.yaml) | 【手动】Web Design Guidelines |
+每个技能的菜单信息只维护在自己的 `openai.yaml` 中。自有技能用 `skills/<技能名>/agents/openai.yaml`，外装技能用 `third-party/<技能名>/openai.yaml`。第三方技能的[安装源](third-party/sources.json)单独维护。
 
-### AI 按需使用
-
-这些技能也可由用户点名。触发条件见各自的 `SKILL.md`。
-
-| 技能 | 使用时机 |
-| --- | --- |
-| [grilling](skills/grilling/SKILL.md) | 当前有一项具体取舍需要澄清，普通问答不展开访谈 |
-| [domain-modeling](skills/domain-modeling/SKILL.md) | 术语、状态或职责歧义会改变行为 |
-| [prototype](skills/prototype/SKILL.md) | 需要体验或测量才能做决定，实验单独核对授权 |
-| [behavior-testing](skills/behavior-testing/SKILL.md) | 选择验证入口、设计行为测试或验证回归 |
-| [diagnosing-bugs](skills/diagnosing-bugs/SKILL.md) | 定位故障并核实修复效果 |
-| [code-review](skills/code-review/SKILL.md) | 用户要求代码审查或风险需要专项检查 |
-| [task-context](skills/task-context/SKILL.md) | 定位和管理任务、进度及跨会话接续 |
-| [knowledge-base](skills/knowledge-base/SKILL.md) | 查阅参考资料和历史依据，维护个人长期知识 |
-| [find-skills](skills/find-skills/SKILL.md) | 用户明确想查找、比较、安装技能或扩充能力 |
+- `interface.display_name` 写菜单名。优先沿用已有分类，需要新分类时直接写在这里，无需另行登记。
+- `interface.short_description` 写 `来源 · 原名｜选用场景`。来源填「自有」或「外装」，用一句话说明何时选用。
+- 调整调用方式时，同时修改 `policy.allow_implicit_invocation` 和菜单符号。只改文案时保留原有策略和提示词。
 
 ### 任务上下文
 
@@ -112,7 +88,7 @@
 
 ## 安装与检查
 
-在 WSL 中使用 Bash、Git 和 Python 3.9 及以上版本。首次安装第三方技能需要访问 GitHub。
+在 WSL 中使用 Bash、Git 和 Python 3.9 及以上版本。脚本测试还需要 PyYAML，Ubuntu 可安装 `python3-yaml`。首次安装第三方技能需要访问 GitHub。
 
 ```bash
 cd ~/projects/agent-config
@@ -120,9 +96,9 @@ cd ~/projects/agent-config
 ./scripts/check.sh
 ```
 
-不传名称时，安装和检查覆盖全局规则、个人技能和清单中的所有第三方技能。检查只读，可离线运行。已有安装会复用，缺失的软链接可通过再次安装补齐。同名文件、目录或指向其他位置的链接会阻止操作，请先核对并备份移走。
+不传名称时，安装和检查覆盖全局规则、自有技能和清单中的所有第三方技能。检查只读，可离线运行。已有安装会复用，缺失的软链接可通过再次安装补齐。同名文件、目录或指向其他位置的链接会阻止操作，请先核对并备份移走。
 
-通过路径检查后，脚本先链接全局规则和个人技能，再逐个安装第三方技能。下载失败时保留已完成的安装，解决问题后重跑即可。`skills/` 下的隐藏目录会被忽略。
+通过路径检查后，脚本先链接全局规则和自有技能，再逐个安装第三方技能。下载失败时保留已完成的安装，解决问题后重跑即可。`skills/` 下的隐藏目录会被忽略。
 
 | 仓库里的源文件或目录 | 软链接位置 |
 | --- | --- |
@@ -132,7 +108,7 @@ cd ~/projects/agent-config
 | `vendor/<第三方技能名>/` | `~/.agents/skills/<第三方技能名>` |
 | `third-party/<第三方技能名>/openai.yaml` | `vendor/<第三方技能名>/agents/openai.yaml` |
 
-安装后请保留仓库位置。编辑源文件无需重新安装。新增个人技能时，将包含 `SKILL.md` 的完整目录放入 `skills/`，再运行安装和检查命令。
+安装后请保留仓库位置。编辑源文件无需重新安装。新增自有技能时，将包含 `SKILL.md` 的完整目录放入 `skills/`，再运行安装和检查命令。
 
 ### 单独管理第三方技能
 
@@ -160,7 +136,7 @@ python3 -B -m unittest discover -s tests -v
 
 恢复第三方技能原目录前，先保留需要的本地改动，再用 `./scripts/remove.sh <技能名>` 移除受管副本，将备份目录复制回 `~/.agents/skills/<技能名>`。
 
-以下步骤适用于全局规则和个人技能。
+以下步骤适用于全局规则和自有技能。
 
 1. 恢复迁移前的版本时，从 `~/.local/state/agent-config/backups/<备份目录>/` 取文件。保留后续修改时，从当前仓库取文件。
 2. 运行 `./scripts/check.sh`，核对链接指向和恢复来源。路径已改变时先保留现有内容。

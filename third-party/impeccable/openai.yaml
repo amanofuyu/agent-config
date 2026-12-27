@@ -1,6 +1,6 @@
 interface:
-  display_name: "【手动】Impeccable"
-  short_description: Use when the user wants to design, redesign, shape, critique, audit, polish, simplify,...
+  display_name: "◇ 界面 · 评审与打磨"
+  short_description: "外装 · Impeccable｜评估已有界面，改善视觉层次、操作体验和细节。"
   default_prompt: Use Impeccable to redesign, critique, audit, or polish this frontend.
 
 policy:

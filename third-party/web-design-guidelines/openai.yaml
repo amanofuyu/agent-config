@@ -1,5 +1,6 @@
 interface:
-  display_name: "【手动】Web Design Guidelines"
+  display_name: "◇ 界面 · 网页规范审查"
+  short_description: "外装 · Web Design Guidelines｜对照网页界面规范审查代码，定位可访问性和交互问题。"
 
 policy:
   allow_implicit_invocation: false

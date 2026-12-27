@@ -1,5 +1,6 @@
 interface:
-  display_name: "【手动】代理规则审查"
+  display_name: "◇ 配置 · 代理规则审查"
+  short_description: "自有 · Review Agent Rules｜检查全局规则、项目约定和技能配置的冲突与执行偏差。"
 
 policy:
   allow_implicit_invocation: false

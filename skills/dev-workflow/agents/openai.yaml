@@ -1,5 +1,6 @@
 interface:
-  display_name: "【手动】开发流程"
+  display_name: "◇ 协作 · 开发流程指引"
+  short_description: "自有 · Dev Workflow｜不知道从哪里开始时，按目标选择工作方式和必要步骤。"
 
 policy:
   allow_implicit_invocation: false

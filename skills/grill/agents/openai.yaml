@@ -1,5 +1,6 @@
 interface:
-  display_name: "【手动】深入访谈"
+  display_name: "◇ 需求 · 深入访谈"
+  short_description: "自有 · Grill｜已有具体方案时，通过多轮追问检验假设、解决关键分歧。"
 
 policy:
   allow_implicit_invocation: false

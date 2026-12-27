@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 import unittest
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -178,7 +180,7 @@ class InstallScripts(unittest.TestCase):
 
 
 class RepositoryProfiles(unittest.TestCase):
-    def test_sources_match_manual_profiles(self):
+    def test_sources_match_profiles_and_invocation_policies(self):
         root = ROOT / "third-party"
         sources = json.loads((root / "sources.json").read_text())
         self.assertEqual(set(sources), {p.parent.name for p in root.glob("*/openai.yaml")})
@@ -186,6 +188,8 @@ class RepositoryProfiles(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(Path(source["path"]).name, name)
                 self.assertRegex(source["commit"], r"^[0-9a-f]{40}$")
-                profile = (root / name / "openai.yaml").read_text()
-                self.assertIn('display_name: "【手动】', profile)
-                self.assertIn("  allow_implicit_invocation: false", profile.splitlines())
+                profile = yaml.safe_load((root / name / "openai.yaml").read_text())
+                title = profile["interface"]["display_name"]
+                self.assertTrue(title.startswith(("◇ ", "◆ ")))
+                implicit = profile.get("policy", {}).get("allow_implicit_invocation", True)
+                self.assertIs(implicit, title.startswith("◆ "))

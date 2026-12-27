@@ -1,5 +1,6 @@
 interface:
-  display_name: "【手动】UI UX Pro Max"
+  display_name: "◇ 界面 · 设计选型"
+  short_description: "外装 · UI UX Pro Max｜按产品和平台查找设计风格、配色、字体搭配和交互指南。"
 
 policy:
   allow_implicit_invocation: false

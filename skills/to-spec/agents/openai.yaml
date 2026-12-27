@@ -1,5 +1,6 @@
 interface:
-  display_name: "【手动】生成 Spec"
+  display_name: "◇ 研发 · 编写 Spec"
+  short_description: "自有 · To Spec｜将已确认的决定写成可验收的规格，或修订现有规格。"
 
 policy:
   allow_implicit_invocation: false

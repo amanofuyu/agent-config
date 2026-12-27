@@ -1,5 +1,6 @@
 interface:
-  display_name: "【手动】Emil Design Eng"
+  display_name: "◇ 界面 · 交互与动效"
+  short_description: "外装 · Emil Design Eng｜推敲组件的交互反馈、动画时机和过渡细节。"
 
 policy:
   allow_implicit_invocation: false

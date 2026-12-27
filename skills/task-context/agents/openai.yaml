@@ -1,0 +1,3 @@
+interface:
+  display_name: "◆ 协作 · 任务管理"
+  short_description: "自有 · Task Context｜管理任务、规格和进度，在跨会话接续时恢复上下文。"

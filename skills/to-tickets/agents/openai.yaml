@@ -1,5 +1,6 @@
 interface:
-  display_name: "【手动】拆分任务"
+  display_name: "◇ 研发 · 拆分 Ticket"
+  short_description: "自有 · To Tickets｜将有效规格拆成可独立验证的交付项，理清依赖。"
 
 policy:
   allow_implicit_invocation: false

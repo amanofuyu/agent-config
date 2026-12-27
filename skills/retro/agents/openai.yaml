@@ -1,5 +1,6 @@
 interface:
-  display_name: "【手动】协作复盘"
+  display_name: "◇ 协作 · 回顾与改进"
+  short_description: "自有 · Retro｜回顾一次协作中的返工和偏差，找出可验证的改进办法。"
 
 policy:
   allow_implicit_invocation: false
