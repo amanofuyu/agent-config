@@ -1,0 +1,6 @@
+interface:
+  display_name: "◇ 品牌 · 视觉识别"
+  short_description: "外装 · Brand Identity｜品牌定位明确后，设计或评估标志、色彩、字体和图形体系。"
+
+policy:
+  allow_implicit_invocation: false

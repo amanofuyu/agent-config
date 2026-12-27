@@ -1,0 +1,6 @@
+interface:
+  display_name: "◇ 品牌 · 架构设计"
+  short_description: "外装 · Brand Architecture｜梳理母品牌、子品牌和产品线的关系及命名规则。"
+
+policy:
+  allow_implicit_invocation: false

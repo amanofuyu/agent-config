@@ -1,0 +1,7 @@
+interface:
+  display_name: "◇ 品牌 · 标志语义融合"
+  short_description: "外装 · Logo Semantic Fusion｜用共用轮廓、笔画或负空间把多个含义融入同一标志。"
+  default_prompt: "使用 $logo-semantic-fusion 判断标志是否适合融合多个含义，创作或评估方案，并说明完成了哪些视觉检查。"
+
+policy:
+  allow_implicit_invocation: false

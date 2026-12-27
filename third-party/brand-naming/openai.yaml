@@ -1,0 +1,6 @@
+interface:
+  display_name: "◇ 品牌 · 名称探索"
+  short_description: "外装 · Brand Naming｜构思品牌名，比较读音、拼写、记忆点和延展性。"
+
+policy:
+  allow_implicit_invocation: false

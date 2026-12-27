@@ -1,0 +1,6 @@
+interface:
+  display_name: "◇ 品牌 · 标志设计"
+  short_description: "外装 · Logo Design｜从设计简报到矢量标志，检查小尺寸和多种场景下的辨识度。"
+
+policy:
+  allow_implicit_invocation: false
