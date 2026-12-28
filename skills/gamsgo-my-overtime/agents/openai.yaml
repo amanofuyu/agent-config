@@ -1,0 +1,4 @@
+interface:
+  display_name: "◆ 办公 · 加班申请"
+  short_description: "自有 · GamsGo My Overtime｜查询本人 Work 考勤，估算加班时长，确认后协助填报钉钉审批。"
+  default_prompt: "请用 $gamsgo-my-overtime 查我上个月的加班候选，先给我看清单。"
