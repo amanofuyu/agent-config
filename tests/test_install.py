@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import site
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,16 @@ import unittest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+
+CODEX_SETTINGS = """\
+model_reasoning_effort = "xhigh"
+plan_mode_reasoning_effort = "max"
+model_auto_compact_token_limit = 160000
+tool_output_token_limit = 5000
+
+[agents]
+default_subagent_reasoning_effort = "high"
+"""
 
 DEMO_PROFILE = """\
 interface:
@@ -35,7 +46,11 @@ class InstallScripts(unittest.TestCase):
         (source / "agents").mkdir(parents=True)
         (source / "agents/openai.yaml").write_text("上游配置\n")
         (source / "SKILL.md").write_text("---\nname: demo\n---\n原版\n")
-        self.env = dict(PATH=os.environ["PATH"], HOME=str(self.home), GIT_ALLOW_PROTOCOL="file")
+        # 临时 HOME 隔离安装目标，同时允许脚本加载用户级 Python 依赖。
+        self.env = dict(PATH=os.environ["PATH"], HOME=str(self.home), GIT_ALLOW_PROTOCOL="file",
+                        PYTHONUSERBASE=site.getuserbase())
+        self.codex = self.home / ".codex/config.toml"
+        self.settings = self.repo / "global/codex.toml"
         (self.home / ".gitconfig").write_text(
             f'[url "{self.upstream.as_uri()}"]\n    insteadOf = https://github.com/example/tools.git\n')
         self.git("init", "-q")
@@ -77,6 +92,107 @@ class InstallScripts(unittest.TestCase):
         self.run_script("install")
         self.run_script("check")
         self.assertFalse((self.link.parent / ".cache").is_symlink())
+
+    def test_full_install_syncs_codex_and_check_only_reports_drift(self):
+        self.settings.write_text(CODEX_SETTINGS)
+        self.run_script("install")
+        self.assertEqual(self.codex.read_bytes(), self.settings.read_bytes())
+        self.assertEqual(self.codex.stat().st_mode & 0o777, 0o600)
+        installed = self.codex.stat()
+        self.run_script("install")
+        self.assertEqual(self.codex.stat().st_ino, installed.st_ino)
+        self.assertEqual(self.codex.stat().st_mtime_ns, installed.st_mtime_ns)
+        self.settings.write_text(
+            'model_reasoning_effort = "high"\nplan_mode_reasoning_effort = "xhigh"\n'
+            'model_auto_compact_token_limit = 180000\ntool_output_token_limit = 6500\n\n'
+            '[agents]\ndefault_subagent_reasoning_effort = "medium"\n')
+        error = self.run_script("check", fails=True)
+        self.assertIn("model_auto_compact_token_limit", error)
+        self.assertIn("tool_output_token_limit", error)
+        self.assertIn("model_reasoning_effort", error)
+        self.assertIn("plan_mode_reasoning_effort", error)
+        self.assertIn("agents.default_subagent_reasoning_effort", error)
+        self.assertEqual(self.codex.read_text(), CODEX_SETTINGS)
+        self.assertEqual(self.codex.stat().st_mtime_ns, installed.st_mtime_ns)
+        self.run_script("install")
+        self.assertEqual(self.codex.read_bytes(), self.settings.read_bytes())
+        self.codex.unlink()
+        self.run_script("check", fails=True)
+        self.assertFalse(self.codex.exists())
+
+    def test_codex_sync_preserves_personal_settings_and_nested_agent_tables(self):
+        self.settings.write_text(CODEX_SETTINGS)
+        self.codex.parent.mkdir()
+        original = (
+            '# 个人设置\r\nmodel = "custom"\r\n'
+            'model_reasoning_effort = "low" # 日常\r\n'
+            'plan_mode_reasoning_effort = "high"\r\n'
+            'model_auto_compact_token_limit  = 120000 # 保留注释\r\n'
+            'instructions = """\r\ntool_output_token_limit = 10\r\n"""\r\n'
+            '\r\n[profiles.review]\r\ntool_output_token_limit = 1000\r\n'
+            'model_reasoning_effort = "low"\r\n'
+            '[agents]\r\nmax_concurrent_threads_per_session = 2\r\n'
+            'default_subagent_reasoning_effort = "medium" # 默认值\r\n'
+            '[agents.reviewer]\r\nconfig_file = "reviewer.toml"\r\n'
+            '[projects."/tmp/demo"]\r\ntrust_level = "trusted"\r\n'
+        )
+        self.codex.write_bytes(original.encode())
+        self.codex.chmod(0o640)
+        self.run_script("install")
+        self.run_script("check")
+        expected = (original.replace('"low" # 日常', '"xhigh" # 日常')
+                    .replace('plan_mode_reasoning_effort = "high"', 'plan_mode_reasoning_effort = "max"')
+                    .replace('"medium" # 默认值', '"high" # 默认值')
+                    .replace("120000", "160000")
+                    .replace("\r\n\r\n[profiles", "\r\ntool_output_token_limit = 5000\r\n\r\n[profiles"))
+        self.assertEqual(self.codex.read_bytes(), expected.encode())
+        self.assertEqual(self.codex.stat().st_mode & 0o777, 0o640)
+
+    def test_codex_install_upgrades_existing_limits_and_keeps_other_agent_options(self):
+        self.settings.write_text(CODEX_SETTINGS)
+        self.run_script("install")
+        old = ('model_auto_compact_token_limit = 160000\ntool_output_token_limit = 5000\n\n'
+               '[agents]\nenabled = true\n')
+        self.codex.write_text(old)
+        error = self.run_script("install", "--check", fails=True)
+        self.assertIn("model_reasoning_effort", error)
+        self.assertIn("plan_mode_reasoning_effort", error)
+        self.assertIn("agents.default_subagent_reasoning_effort", error)
+        self.assertNotIn("tool_output_token_limit", error)
+        self.assertEqual(self.codex.read_text(), old)
+        self.run_script("install")
+        self.run_script("check")
+        self.assertIn('[agents]\nenabled = true\ndefault_subagent_reasoning_effort = "high"', self.codex.read_text())
+
+    def test_invalid_codex_files_block_install_before_writes(self):
+        self.codex.parent.mkdir()
+        for text in ("model = [", "tool_output_token_limit = 1\ntool_output_token_limit = 2\n",
+                     "[tool_output_token_limit]\nvalue = 100\n", "model_reasoning_effort = 1\n",
+                     "agents = false\n", "[agents]\ndefault_subagent_reasoning_effort = []\n"):
+            with self.subTest(text=text):
+                self.codex.write_text(text)
+                self.assertIn(str(self.codex), self.run_script("install", fails=True))
+                self.assertEqual(self.codex.read_text(), text)
+                self.assertFalse((self.codex.parent / "AGENTS.md").is_symlink())
+        self.codex.unlink()
+        for text in ('model = "other"\n' + CODEX_SETTINGS, CODEX_SETTINGS + 'enabled = true\n',
+                     CODEX_SETTINGS.split("[agents]")[0], CODEX_SETTINGS.replace('"max"', 'false')):
+            with self.subTest(settings=text):
+                self.settings.write_text(text)
+                self.assertIn(str(self.settings), self.run_script("install", fails=True))
+                self.assertFalse(self.codex.exists())
+
+    def test_named_commands_skip_codex_and_full_install_refuses_config_symlinks(self):
+        self.codex.parent.mkdir()
+        target = self.home / "personal.toml"
+        target.write_text("tool_output_token_limit = 9999\n")
+        self.codex.symlink_to(target)
+        self.run_script("install", "demo")
+        self.run_script("check", "demo")
+        self.run_script("remove", "demo")
+        self.assertIn(str(self.codex), self.run_script("install", fails=True))
+        self.assertEqual(self.codex.readlink(), target)
+        self.assertEqual(target.read_text(), "tool_output_token_limit = 9999\n")
 
     def test_install_all_uses_selected_commit_and_links_full_profile(self):
         (self.upstream / "examples/demo/SKILL.md").write_text("新版\n")

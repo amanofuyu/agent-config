@@ -1,6 +1,6 @@
 # 个人 Agent 配置
 
-管理个人全局规则与技能，适用于不同项目和工作环境。
+管理个人全局规则、技能和 Codex 推理与上下文配置，适用于不同项目和工作环境。
 
 ## 协作目标
 
@@ -86,11 +86,11 @@ Matt Pocock 的通用技能直接安装原版。需要适配本地环境时，�
 
 工作中按需检索，主动维护已核实且值得复用的知识。也可以直接说「查一下这个项目之前为什么这样设计」「把这次排查的根因和适用条件记下来」或「这次不要记录」。
 
-知识库存放在独立的本地 Git 仓库 `~/knowledge-base/`。从 `INDEX.md` 进入，写入遵循库内 `AGENTS.md`。安装脚本只安装技能，知识数据由本机单独管理，不随配置仓库同步。
+知识库存放在独立的本地 Git 仓库 `~/knowledge-base/`。从 `INDEX.md` 进入，写入遵循库内 `AGENTS.md`。安装脚本会安装知识库技能，知识数据由本机单独管理，不随配置仓库同步。
 
 ## 安装与检查
 
-在 WSL 中使用 Bash、Git 和 Python 3.9 及以上版本。检查和脚本测试还需要 PyYAML，Ubuntu 可安装 `python3-yaml`。首次安装第三方技能需要访问 GitHub。
+在 WSL 中使用 Bash、Git 和 Python 3.9 及以上版本。全量安装和检查需要 [TOML Kit](https://pypi.org/project/tomlkit/)，可在所用 Python 环境中运行 `python3 -m pip install tomlkit==0.15.3`。检查技能还需要 PyYAML，Ubuntu 可安装 `python3-yaml`。脚本测试需要这两个库。首次安装第三方技能需要访问 GitHub。
 
 ```bash
 cd ~/projects/agent-config
@@ -98,11 +98,27 @@ cd ~/projects/agent-config
 ./scripts/check.sh
 ```
 
-不传名称时，安装和检查覆盖全局规则、自有技能和清单中的所有外装技能。检查只读，可离线运行。它会核对软链接、`SKILL.md` 的 `name` 与目录名是否一致，以及菜单格式、来源和符号是否符合配置。
+不传名称时，安装和检查覆盖 Codex 推理与上下文配置、全局规则、自有技能和清单中的所有外装技能。检查只读，可离线运行。它会核对配置值、软链接、`SKILL.md` 的 `name` 与目录名是否一致，以及菜单格式、来源和符号是否符合配置。
+
+### Codex 推理与上下文配置
+
+[global/codex.toml](global/codex.toml) 只管理 `~/.codex/config.toml` 中的以下五项。修改仓库里的值后，运行 `./scripts/install.sh` 同步，再用 `./scripts/check.sh` 核对。点名管理第三方技能时跳过 Codex 配置。
+
+| 配置项 | 用途 |
+| --- | --- |
+| `model_reasoning_effort` | 主代理默认推理强度 |
+| `plan_mode_reasoning_effort` | Plan 模式的推理强度 |
+| `agents.default_subagent_reasoning_effort` | 子代理默认推理强度，写在 `[agents]` 表内 |
+| `model_auto_compact_token_limit` | 触发自动压缩的上下文 token 数 |
+| `tool_output_token_limit` | 单次工具输出写入会话历史的 token 预算 |
+
+全量安装补齐缺失项，更新有差异的值，保留 `[agents]` 中的其他选项、自定义代理、其他个人配置、注释和文件权限。值一致时跳过写入。文件不存在时以 `0600` 权限创建。配置文件为软链接、TOML 无效或受管项类型不符时，脚本会停止并提示核对。全量检查只报告差异，不会改写文件。
+
+### 全局规则与技能
 
 已有安装会复用，缺失的软链接可通过再次安装补齐。同名文件、目录或指向其他位置的链接会阻止操作，请先核对并备份移走。
 
-通过路径检查后，脚本先链接全局规则和自有技能，再逐个安装第三方技能。下载失败时保留已完成的安装，解决问题后重跑即可。`skills/` 下的隐藏目录会被忽略。
+通过路径检查后，脚本先同步 Codex 推理与上下文配置，再链接全局规则和自有技能，最后逐个安装第三方技能。下载失败时保留已完成的安装，解决问题后重跑即可。`skills/` 下的隐藏目录会被忽略。
 
 | 仓库里的源文件或目录 | 软链接位置 |
 | --- | --- |
@@ -134,9 +150,11 @@ cd ~/projects/agent-config
 python3 -B -m unittest discover -s tests -v
 ```
 
-系统技能、插件、凭据、会话、完整的 Codex 配置和项目规则不由本仓库管理。
+系统技能、插件、凭据、会话、其余 Codex 配置和项目规则不由本仓库管理。
 
 ## 回退
+
+回退 Codex 推理与上下文配置时，将 `global/codex.toml` 中的值恢复到所需版本，再运行 `./scripts/install.sh` 和 `./scripts/check.sh`。仅在本机修改这五项中的任意一项，下次全量安装都会将其恢复为仓库里的值。
 
 恢复第三方技能原目录前，先保留需要的本地改动，再用 `./scripts/remove.sh <技能名>` 移除受管副本，将备份目录复制回 `~/.agents/skills/<技能名>`。
 

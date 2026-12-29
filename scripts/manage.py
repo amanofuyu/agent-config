@@ -1,4 +1,4 @@
-"""管理全局规则、个人技能和清单中的第三方技能。"""
+"""管理 Codex 推理与上下文配置、全局规则和技能。"""
 
 import json
 import os
@@ -12,6 +12,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "vendor"
 THIRD = ROOT / "third-party"
+CODEX_LIMITS = ("model_auto_compact_token_limit", "tool_output_token_limit")
+CODEX_EFFORTS = ("model_reasoning_effort", "plan_mode_reasoning_effort")
+SUBAGENT_EFFORT = "default_subagent_reasoning_effort"
 
 
 def require(condition, message):
@@ -28,8 +31,90 @@ def regular(path):
             f"需要可读的普通文件：{path}")
 
 
+def sync_codex_config(path, *, check):
+    try:
+        import tomlkit
+    except ModuleNotFoundError as exc:
+        raise ValueError("全量安装和检查需要 TOML Kit，请安装 tomlkit") from exc
+
+    def parse(file, text):
+        try:
+            return tomlkit.parse(text)
+        except tomlkit.exceptions.TOMLKitError as exc:
+            raise ValueError(f"{file} 的 TOML 无效：{exc}") from exc
+
+    def read_local():
+        if not path.is_symlink() and not path.exists():
+            return None
+        regular(path)
+        return path.read_bytes()
+
+    source = ROOT / "global/codex.toml"
+    regular(source)
+    settings = parse(source, source.read_text(encoding="utf-8")).unwrap()
+    agent_settings = settings.pop("agents", None)
+    require(settings.keys() == {*CODEX_LIMITS, *CODEX_EFFORTS}
+            and isinstance(agent_settings, dict) and agent_settings.keys() == {SUBAGENT_EFFORT},
+            f"{source} 应仅包含 {', '.join((*CODEX_EFFORTS, *CODEX_LIMITS))} 和 agents.{SUBAGENT_EFFORT}")
+    for key in CODEX_LIMITS:
+        require(type(settings[key]) is int and settings[key] > 0, f"{source} 的 {key} 应为正整数")
+    for key in CODEX_EFFORTS:
+        require(isinstance(settings[key], str) and settings[key].strip(), f"{source} 的 {key} 应为非空字符串")
+    require(isinstance(agent_settings[SUBAGENT_EFFORT], str) and agent_settings[SUBAGENT_EFFORT].strip(),
+            f"{source} 的 agents.{SUBAGENT_EFFORT} 应为非空字符串")
+
+    original = read_local()
+    text = (original or b"").decode("utf-8")
+    config = parse(path, text)
+    current = config.unwrap()
+    agents = current.get("agents", {})
+    require(isinstance(agents, dict), f"{path} 的 agents 应为配置表，请先核对")
+    diff = {}
+
+    def changes(local, desired, prefix=""):
+        updates = {}
+        for key, value in desired.items():
+            name = prefix + key
+            require(key not in local or type(local[key]) is type(value), f"{path} 的 {name} 类型不符，请先核对")
+            if local.get(key) != value:
+                diff[name] = f"{name} 当前为 {local.get(key, '缺失')}，应为 {value}"
+                updates[key] = value
+        return updates
+
+    root_updates = changes(current, settings)
+    agent_updates = changes(agents, agent_settings, "agents.")
+    if check and diff:
+        raise ValueError(f"{path} 与 {source} 不一致：{'，'.join(diff.values())}。可运行 ./scripts/install.sh 同步")
+    if not diff:
+        values = settings | {f"agents.{SUBAGENT_EFFORT}": agent_settings[SUBAGENT_EFFORT]}
+        print(f"已核对 {path} 的 " + "，".join(f"{key} = {value}" for key, value in values.items()))
+        return
+
+    # 分开更新顶层和 agents 表，保留本机的其他代理选项与自定义代理。
+    require(config.as_string() == text, f"无法原样保留 {path} 的格式，已停止同步")
+    config.update(root_updates)
+    if agent_updates:
+        if "agents" not in config:
+            config["agents"] = {}
+        config["agents"].update(agent_updates)
+    updated = config.as_string()
+    if "\r\n" in text and "\n" not in text.replace("\r\n", ""):
+        updated = updated.replace("\r\n", "\n").replace("\n", "\r\n")
+    expected = current | settings | {"agents": agents | agent_settings}
+    require(parse(path, updated).unwrap() == expected, f"同步会影响 {path} 的其他配置，已停止")
+
+    path.parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        pending = Path(tmp) / path.name
+        pending.write_bytes(updated.encode("utf-8"))
+        pending.chmod(0o600 if original is None else path.stat().st_mode & 0o777)
+        require(read_local() == original, f"同步期间 {path} 已变化，请重新运行安装")
+        pending.replace(path)
+    print(f"已同步 {path} 的 {', '.join(diff)}")
+
+
 def read_yaml(path, *, front_matter=False):
-    # 只有检查需要解析 YAML。安装和移除仍只依赖 Python 标准库。
+    # 只有检查技能需要解析 YAML。
     try:
         import yaml
     except ModuleNotFoundError as exc:
@@ -182,6 +267,9 @@ def main(action, *names):
         else:
             require(not dst.exists(), f"已有文件或目录，请先备份并移走：{dst}")
             require(action != "check", f"缺少链接：{dst}")
+
+    if not names:
+        sync_codex_config(codex / "config.toml", check=action == "check")
 
     if action == "check":
         print(f"检查通过，共 {len(links)} 个链接。")
