@@ -1,0 +1,38 @@
+* { box-sizing: border-box }
+body {
+  margin: 0; padding: 0 48px; color: #192e48; background: white;
+  font: 18px/1.5 Arial, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  overflow-wrap: anywhere;
+}
+header, h2, .path, .key, footer { display: flex; align-items: center; gap: 16px }
+header, .path, footer { justify-content: space-between }
+header { padding: 36px 0 }
+header strong, h2 b { color: #2058b8 }
+h1 { font-size: 38px; margin: 7px 0 0 }
+.stats { text-align: right; font-size: 19px; color: #526881; flex-shrink: 0 }
+.cols, article { display: grid; grid-template-columns: 64% 36% }
+.cols { color: white; background: #1b3350; border-radius: 10px 10px 0 0; padding: 15px 0; font-weight: bold }
+.cols span { padding-left: 28px }
+h2 { background: #e5eef9; font-size: 25px; margin: 0; padding: 18px 28px }
+article { box-shadow: inset 0 0 0 1px #d7e2ed; border-bottom: 1px solid #d7e2ed }
+figure, aside { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 28px; margin: 0 }
+figure { background: #f1f5fa }
+.path { font-weight: bold; color: #3f5873; margin-bottom: 16px }
+small { font-size: 16px; color: #536b84; font-weight: normal; flex-shrink: 0 }
+.shot { position: relative; margin: 0 auto; box-shadow: 0 1px 5px #102c4926 }
+img { width: 100%; display: block }
+svg { position: absolute; inset: 0; width: 100%; height: 100% }
+h3 { font-size: 22px; margin: 0 0 18px; padding-bottom: 14px; border-bottom: 1px solid #dce4ef }
+.note + .note { border-top: 1px dashed #cbd7e4; padding-top: 19px; margin-top: 19px }
+.key { gap: 10px; color: #164fa9; font: bold 20px/1.35 "Courier New", monospace }
+.key b { background: #205bbf; border-radius: 6px; padding: 4px 8px; color: white; font: bold 16px Arial }
+.zh, .en, .hint { white-space: pre-wrap }
+.zh { font-size: 21px; font-weight: bold; margin: 9px 0 3px }
+.en { color: #435972; font-size: 19px }
+.hint { color: #516980; font-size: 17px; margin-top: 9px }
+.status { color: #914616; font-size: 17px; font-weight: bold }
+.zoom { margin-top: 20px }
+.zoom div { overflow: hidden; position: relative; margin-top: 7px; box-shadow: 0 0 0 1px #d8e2ec; border-radius: 6px }
+.zoom img { position: absolute }
+.extra { display: block; padding: 22px 28px }
+footer { font-size: 16px; color: #526881; padding: 23px 0 }
