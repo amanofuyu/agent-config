@@ -73,5 +73,10 @@
     "repo": "amanofuyu/work-browser-test",
     "path": ".",
     "commit": "4571946fe1eecda063251b25354f9abb87aa4302"
+  },
+  "work-i18n-config": {
+    "repo": "amanofuyu/work-i18n-config",
+    "path": ".",
+    "commit": "f65c8a0883d8eeaebca45c51759e73ffb3312d0b"
   }
 }
