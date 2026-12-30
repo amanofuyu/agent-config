@@ -1,0 +1,5 @@
+interface:
+  display_name: "◆ 协作 · 会话管理"
+  short_description: "自有 · Codex Chats｜按需求跨项目查找会话，按用户要求手动分组、归档或恢复。"
+policy:
+  allow_implicit_invocation: true
