@@ -6,7 +6,7 @@
 
 | 参数 | 返回内容 |
 | --- | --- |
-| `find [关键词 ...]` | 按 ID、标题、项目、工作区线索匹配全部关键词，返回定位信息和已有归属。省略关键词列出全部 |
+| `find [关键词 ...] [--repository 标识] [--worktree 绝对路径] [--branch 分支]` | 按 ID、标题、项目、工作区线索和结构化字段匹配全部关键词，返回定位信息和已有归属。省略关键词列出全部 |
 | `show ID [--current-only] [--definition-only]` | 单用 `--current-only` 仅略去创建目标，仍含完整状态。`--definition-only` 仅读定义。默认首行含 `version`、`stale`、已有计划和 Ticket 摘要，后接定义和状态正文 |
 | `show ID --discussion` | 单独读取决策地图，生成 Spec 后仅供回顾 |
 | `show ID --ticket T01` | 读取指定 Ticket 的元数据、验证证据和正文 |
@@ -14,13 +14,35 @@
 | `history ID [--spec N]` | 默认按顺序列出 Spec 版本、时间和变更记录，指定版本则只返回该版记录和完整正文 |
 | `progress ID [--tree]` | 查看本层进度。展开时每个任务一行，保留直属关系，不展开工作笔记 |
 
-写已有任务前用 `show ID` 完整读取当前定义和状态，改地图或 Ticket 前也读相应正文。使用该次返回的 `version` 作 VERSION，补读发现版本变化就重读。每次写后重新取版本。版本同时覆盖定义、状态、地图和 Ticket，冲突时重读并合并有效信息，不只换版本号重放旧内容。用户决定冲突只暂停受影响部分。
+写已有任务前用 `show ID` 完整读取当前定义和状态，改地图或 Ticket 前也读相应正文。使用该次返回的 `version` 作 VERSION，补读发现版本变化就重读。每次写后重新取版本。版本同时覆盖定义、状态、工作区关联、地图和 Ticket，冲突时重读并合并有效信息，不只换版本号重放旧内容。用户决定冲突只暂停受影响部分。
+
+## 工作区关联
+
+`find` 和常规 `show` 首行的 `workspaces` 是数组。旧任务和无环境的任务返回空数组。每项必填 `repository`，可选 `worktree` 和 `branch`。三项筛选均区分大小写，组合时须在同一项内全部相等。关键词仍按不区分大小写的子串筛选整个任务，保留旧 `project` 和 `where`。
+
+- `repository` 用稳定仓库名。先用 `git rev-parse --path-format=absolute --git-common-dir` 核实工作树归属。同源副本核对远端主机和仓库路径后复用已有标识。不同来源同名时用 `host/group/repo` 区分。不得写入用户名、凭据或完整远端 URL。
+- `worktree` 用工作树根目录的规范绝对路径。目标 `branch` 写本地分支短名，如 `feature/orders`。分支尚未确定时省略。只知道分支而不能确定仓库时，先保留旧线索。
+- 创建时可重复传 `--workspace`。已有进行中任务用 `workspaces ID VERSION --workspace JSON ...` 全量替换，列全要保留的项。用 `workspaces ID VERSION --clear` 清空。两者均无需正文，只更新独立的 `workspaces.json`，不影响复核标记或进度。`update`、改挂、修订和收尾均保留关联。
+- 在要接续的目录运行 `show ID --current-only`。存在关联时，脚本只读当前 Git 环境，按 origin 仓库名或已登记的完整标识比对，无 origin 时按公共 Git 目录推定仓库名。分离 HEAD 时 `current_workspace.branch` 为 `null`。没有一项匹配全部已填字段或无法核实时返回 `workspace_warning`。同名、别名或未核实来源时需人工核对。脚本不会修改 Git 或自动跟踪环境变化。
+
+例如已确认订单任务涉及前端和接口仓库，接口工作树未定。以下命令使用刚读取的 ID 和版本。
+
+```bash
+script=~/.agents/skills/task-context/scripts/task.py
+python3 "$script" workspaces "$id" "$version" \
+  --workspace '{"repository":"shop-web","worktree":"/home/dev/shop-ui","branch":"feature/orders"}' \
+  --workspace '{"repository":"shop-api","branch":"feature/export"}'
+python3 "$script" find 订单 --repository shop-web --worktree /home/dev/shop-ui --branch feature/orders
+python3 "$script" show "$id" --current-only
+```
+
+此例用 `--repository shop-web --branch feature/export` 查不到该任务。接续不同仓库时分别核对环境，同一工作区查到多个任务时仍按任务 ID 和目标区分。
 
 ## 任务、讨论和 Spec
 
 | 参数 | 写入内容 |
 | --- | --- |
-| `create "标题" [--project "项目"] [--spec]` | 标题包含已有需求号。正文为初始目标，讨论已完成且授权明确时用 `--spec` 直接创建 v1。返回独立 ID |
+| `create "标题" [--project "项目"] [--spec] [--workspace JSON ...]` | 标题包含已有需求号。正文为初始目标，讨论已完成且授权明确时用 `--spec` 直接创建 v1。返回独立 ID |
 | `discussion ID VERSION` | 整体替换独立决策地图，仅在生成 Spec 前可用 |
 | `publish ID VERSION` | 正文为首次正式 Spec。保留创建目标，已有正式 Spec 时拒绝重复生成 |
 | `revise ID VERSION` | 普通任务按明确指令修订当前定义。正式 Spec 另须下列四个参数。正文只给完整当前内容，不附脚本管理的「创建时的定义」 |

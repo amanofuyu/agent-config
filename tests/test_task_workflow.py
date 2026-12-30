@@ -49,6 +49,109 @@ class DevelopmentTask(unittest.TestCase):
         self.change("revise", "--change", "调整导出方式", "--reason", "数据量变化",
                     "--decision", "用户确认调整", "--impact", "复核下载", body=body)
 
+    def test_workspace_filters_match_one_entry_and_keep_legacy_terms(self):
+        web = dict(repository="web", worktree="/tmp/web copy", branch="feature/A")
+        api = dict(repository="api", branch="feature/B")
+        key = self.header("create", "订单", "--project", "旧项目", "--workspace", json.dumps(web),
+                          "--workspace", json.dumps(api), body="交付")["id"]
+        self.change("update", "--where", "原线索", task_id=key, body="核对订单")
+        for query in (("--repository", "web"), ("--branch", "feature/B"), ("--worktree", "/tmp/web copy"),
+                      ("旧项目", "原线索", "FEATURE/a", "--repository", "api", "--branch", "feature/B")):
+            found = self.header("find", *query)
+            self.assertEqual((found["id"], found["workspaces"]), (key, [web, api]))
+        for query in (("--repository", "WEB"), ("--branch", "feature"), ("--worktree", "/tmp/web"),
+                      ("--repository", "api", "--worktree", "/tmp/web copy"),
+                      ("--repository", "web", "--branch", "feature/B")):
+            self.assertEqual(self.run_command("find", *query), "")
+        self.assertEqual(self.header("show", self.id)["workspaces"], [])
+        self.assertNotIn("workspaces", self.header("show", key, "--definition-only"))
+
+    def test_workspace_version_and_task_relationships(self):
+        original = self.version()
+        item = '{"repository":"web"}'
+        self.change("workspaces", "--workspace", item)
+        version = self.version()
+        self.assertNotEqual(original, version)
+        with self.assertRaisesRegex(ValueError, "版本冲突"):
+            self.run_command("update", self.id, original, body="旧状态")
+        self.change("workspaces", "--clear")
+        self.assertNotEqual(self.version(), original)
+        with self.assertRaisesRegex(ValueError, "版本冲突"):
+            self.run_command("workspaces", self.id, version, "--workspace", item)
+        self.change("workspaces", "--workspace", item)
+        self.assertNotEqual(self.version(), version)
+        child = self.header("create", "独立交付", "--workspace", item, body="子任务")["id"]
+        self.change("link", child)
+        self.assertFalse(self.header("show", child)["stale"])
+        self.change("update", task_id=child, body="交接")
+        self.change("unlink", child)
+        self.assertTrue(self.header("show", child)["stale"])
+        self.change("workspaces", "--workspace", '{"repository":"api"}', task_id=child)
+        self.assertTrue(self.header("show", child)["stale"])
+        self.assertEqual(self.header("show", self.id)["workspaces"], [json.loads(item)])
+        self.change("close", "已完成")
+        self.rejected("workspaces", "--clear")
+
+    def test_invalid_workspace_does_not_replace_valid_data(self):
+        item = '{"repository":"web"}'
+        self.change("workspaces", "--workspace", item)
+        for invalid in ([], {}, {"repository": None}, {"repository": "https://token@host/item"},
+                        {"repository": "git@host:item"}, {"repository": "a", "worktree": "../a"},
+                        {"repository": "a", "branch": "HEAD"}, {"repository": "a", "branch": "bad..ref"},
+                        {"repository": "a", "where": "/a"}, {"repository": "a", "branch": ""}):
+            self.rejected("workspaces", "--workspace", json.dumps(invalid))
+        self.rejected("workspaces", "--workspace", item, "--workspace", item)
+        with self.assertRaises(ValueError):
+            task.workspace_json('{"repository":"web","repository":"api"}')
+        self.assertEqual(self.header("show", self.id)["workspaces"], [json.loads(item)])
+
+    def test_workspace_check_is_read_only_and_does_not_mix_branches(self):
+        a = dict(repository="web", worktree="/a", branch="one")
+        b = dict(repository="web", worktree="/b", branch="two")
+        self.change("workspaces", "--workspace", json.dumps(a), "--workspace", json.dumps(b))
+        version = self.version()
+        for current in (a, b, dict(a, branch="two"), dict(a, branch=None), dict(a, repository="api")):
+            with patch.object(task, "current_workspace", return_value=current):
+                row = self.header("show", self.id, "--current-only")
+                self.assertEqual("workspace_warning" in row, current not in (a, b))
+                self.assertEqual(row["current_workspace"], current)
+                self.assertEqual(row["workspaces"], [a, b])
+                self.assertEqual(row["version"], version)
+        with patch.object(task, "current_workspace", side_effect=FileNotFoundError):
+            self.assertIn("workspace_warning", self.header("show", self.id))
+
+    def test_repository_identity_across_worktrees_and_clones(self):
+        for origin in ("https://user:secret@host/team/web.git?token=private", "git@host:team/web.git"):
+            self.assertEqual(task.repository_name(origin, "/copy/.git", ()), "web")
+            self.assertEqual(task.repository_name(origin, "/copy/.git", {"host/team/web"}), "host/team/web")
+        self.assertEqual(task.repository_name("", "/source/web/.git", ()), "web")
+
+    def test_workspace_updates_keep_parent_review_and_ticket_evidence(self):
+        self.change("publish", body="上级约束")
+        child = self.header("create", "导出", "--spec", body="子任务契约")["id"]
+        self.change("link", child)
+        self.change("ticket", "T01", "--title", "下载", "--phase", "已完成", "--evidence", "已核对",
+                    task_id=child, body="核对下载")
+        self.change("update", "--parent-spec", f"{self.id}@1", task_id=child, body="沿用上级约束")
+        self.revise("上级约束有变")
+        before = self.header("progress", child)
+        self.assertTrue(before["parent_review"])
+        self.change("workspaces", "--workspace", '{"repository":"web"}', task_id=child)
+        self.assertEqual(self.header("progress", child), before)
+        self.assertEqual(self.header("show", child, "--ticket", "T01")["ticket"]["evidence"], "已核对")
+
+    def test_workspace_corruption_is_not_treated_as_an_unbound_task(self):
+        version = self.version()
+        path = task.ROOT / self.id / "workspaces.json"
+        path.write_text("{}", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.run_command("workspaces", self.id, version, "--clear")
+        self.assertEqual(path.read_text(encoding="utf-8"), "{}")
+        path.unlink()
+        path.symlink_to("missing")
+        with self.assertRaises(ValueError):
+            self.run_command("find")
+
     def test_map_before_publication_and_review_isolation(self):
         self.change("update", "--stage", "需求讨论", "--phase", "待确认", body="待决定")
         version = self.version()

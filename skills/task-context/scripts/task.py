@@ -13,8 +13,10 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import subprocess
 import sys
 import tempfile
+from urllib.parse import urlsplit
 
 
 ROOT = Path.home() / ".local/share/agent-tasks"
@@ -29,6 +31,8 @@ STAGES = ("需求讨论", "Spec", "实施计划", "实施与验证", "审查", "
 TICKET_ID = re.compile(r"T(?:0[1-9]|[1-9][0-9]+)")
 TICKET_PHASES = (*STEP_PHASES, "已取消")
 CHANGE_FIELDS = ("change", "reason", "decision", "impact")
+WORKSPACE_FIELDS = ("repository", "worktree", "branch")
+REPOSITORY = re.compile(r"[\w.-]+(?:/[\w.-]+)*")
 
 
 def check(condition, message):
@@ -185,6 +189,10 @@ def write_file(path, meta, body):
     if meta.get("status", ACTIVE) == ACTIVE:
         meta = dict(meta, revision=secrets.token_hex(8))
     text = f"<!-- {json.dumps(meta, ensure_ascii=False)} -->\n\n{body}\n"
+    atomic_write(path, text)
+
+
+def atomic_write(path, text):
     temp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
     try:
         with temp:
@@ -192,6 +200,116 @@ def write_file(path, meta, body):
         os.replace(temp.name, path)
     finally:
         Path(temp.name).unlink(missing_ok=True)
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    check(len(fields) == len(pairs), "工作区 JSON 字段不能重复")
+    return fields
+
+
+def workspace_json(text):
+    return json.loads(text, object_pairs_hook=unique_fields)
+
+
+def validate_workspaces(items):
+    check(isinstance(items, list), "workspaces 须为列表")
+    seen = set()
+    for item in items:
+        check(isinstance(item, dict) and "repository" in item and item.keys() <= set(WORKSPACE_FIELDS),
+              "工作区须包含 repository，可选 worktree 和 branch")
+        check(all(isinstance(v, str) and v and v == v.strip() and v.isprintable() for v in item.values()),
+              "工作区字段须为非空文本，未知字段请省略")
+        repo = item["repository"]
+        check(REPOSITORY.fullmatch(repo) and not {".", ".."}.intersection(repo.split("/")),
+              "请使用稳定仓库标识，不要填路径、远端 URL 或凭据")
+        if "worktree" in item:
+            path = Path(item["worktree"])
+            check(path.is_absolute() and ".." not in path.parts and str(path) == item["worktree"],
+                  "worktree 须为工作树根目录的规范绝对路径")
+        if "branch" in item:
+            branch = item["branch"]
+            check(not branch.startswith(("-", "refs/")) and branch != "HEAD" and not branch.endswith(".")
+                  and not re.search(r"[ ~^:?*[\]\\]|\.\.|@\{", branch)
+                  and all(part and not part.startswith(".") and not part.endswith(".lock")
+                          for part in branch.split("/")), "branch 须为有效的目标分支短名")
+        key = tuple(item.get(k) for k in WORKSPACE_FIELDS)
+        check(key not in seen, "工作区不能重复")
+        seen.add(key)
+
+
+def read_workspaces(directory):
+    path = directory / "workspaces.json"
+    try:
+        check(stat.S_ISREG(path.lstat().st_mode), f"需要非链接的普通文件：{path}")
+        data = workspace_json(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return [], None
+    check(isinstance(data, dict) and data.keys() == {"revision", "workspaces"}
+          and isinstance(data["revision"], str) and re.fullmatch(r"[0-9a-f]{16}", data["revision"]),
+          f"工作区记录格式有误：{path}")
+    validate_workspaces(data["workspaces"])
+    return data["workspaces"], version(path, data, "")
+
+
+def write_workspaces(directory, items):
+    validate_workspaces(items)
+    # 清空也保留修订号，避免关联改回原状后旧版本重新有效。
+    data = dict(revision=secrets.token_hex(8), workspaces=items)
+    atomic_write(directory / "workspaces.json", json.dumps(data, ensure_ascii=False) + "\n")
+
+
+def repository_name(origin, common, repositories):
+    """只提取仓库名。不同协议和工作树别名不影响同源副本的建议标识。"""
+    if origin:
+        if "://" in origin:
+            url = urlsplit(origin)
+            host, path = url.hostname, url.path
+        else:
+            server, _, path = origin.rpartition(":")
+            host = server.rsplit("@", 1)[-1].lower()
+        if host:
+            scoped = host + "/" + path.strip("/").removesuffix(".git")
+            if scoped in repositories:
+                return scoped
+        name = Path(path).name.removesuffix(".git")
+    else:
+        git_dir = Path(common)
+        name = git_dir.parent.name if git_dir.name == ".git" else git_dir.name.removesuffix(".git")
+    check(REPOSITORY.fullmatch(name) and name not in (".", ".."), "请人工核对仓库标识")
+    return name
+
+
+def current_workspace(repositories=()):
+    def git(*args, optional=False):
+        result = subprocess.run(["git", *args], capture_output=True, text=True, timeout=3)
+        if optional and result.returncode == 1:
+            return ""
+        result.check_returncode()
+        return result.stdout.removesuffix("\n")
+
+    root, common = git("rev-parse", "--show-toplevel", "--path-format=absolute", "--git-common-dir").splitlines()
+    origin = git("config", "--get", "remote.origin.url", optional=True)
+    head = git("symbolic-ref", "--quiet", "HEAD", optional=True)
+    return dict(repository=repository_name(origin, common, repositories), worktree=root,
+                branch=head.removeprefix("refs/heads/") or None)
+
+
+def matches(item, filters):
+    return all(item.get(k) == v for k, v in filters.items())
+
+
+def check_workspace(header):
+    if not header["workspaces"]:
+        return
+    try:
+        current = current_workspace({item["repository"] for item in header["workspaces"]})
+    except (OSError, ValueError, subprocess.SubprocessError):
+        header["workspace_warning"] = "无法核实当前 Git 环境，请核对任务关联"
+        return
+    header["current_workspace"] = current
+    if not any(matches(current, item) for item in header["workspaces"]):
+        header["workspace_warning"] = "当前 Git 环境与任务关联不符，请核对仓库、工作树和目标分支"
 
 
 def subdir(directory, name, *, create=False):
@@ -216,7 +334,10 @@ def read_work(directory):
         validate_graph(tickets)
     if versions or discussion:
         sv = version(directory / "state.md", versions, [sv, mv])
-    return info, notes, sv, tickets, discussion
+    workspaces, wv = read_workspaces(directory)
+    if wv:
+        sv = version(directory / "workspaces.json", {}, [sv, wv])
+    return info, notes, sv, tickets, discussion, workspaces
 
 
 def task_index():
@@ -229,20 +350,26 @@ def task_index():
         meta, _, _ = read_file(directory / "definition.md", header_only=True)
         state, _, _ = read_file(directory / "state.md", header_only=True)
         records[path.name] = dict(id=path.name, title=meta["title"], project=meta.get("project", ""),
-                                  where=state.get("where", ""), status=meta["status"])
+                                  where=state.get("where", ""), status=meta["status"],
+                                  workspaces=read_workspaces(directory)[0])
         for child in references(state.get("steps", [])):
             check(child not in parents, f"子任务 {child} 存在多个父任务")
             parents[child] = path.name
     return records, parents
 
 
-def find(terms):
+def find(terms, filters):
     if not ROOT.exists():
         return
     with locked(ROOT, shared=True):
         records, parents = task_index()
     for task_id, fields in records.items():
-        context = " ".join(fields[k] for k in ("id", "title", "project", "where")).casefold()
+        items = fields["workspaces"]
+        if filters and not any(matches(item, filters) for item in items):
+            continue
+        words = [fields[k] for k in ("id", "title", "project", "where")]
+        words.extend(value for item in items for value in item.values())
+        context = " ".join(words).casefold()
         if all(term.casefold() in context for term in terms):
             if task_id in parents:
                 fields["parent_id"] = parents[task_id]
@@ -272,11 +399,11 @@ def parent_spec(parent_id):
 
 def snapshot(directory, parents):
     meta, body, dv = read_file(directory / "definition.md")
-    state, progress, sv, tickets, discussion = read_work(directory)
+    state, progress, sv, tickets, discussion, workspaces = read_work(directory)
     stale = bool(state) and state["based_on"] != dv
     meta.pop("revision")
     state.pop("revision", None)
-    header = dict(id=directory.name, **meta, version=f"{dv}:{sv}", stale=stale, **state)
+    header = dict(id=directory.name, **meta, version=f"{dv}:{sv}", stale=stale, workspaces=workspaces, **state)
     if tickets:
         header["tickets"] = tickets
     if discussion:
@@ -328,6 +455,8 @@ def create(args):
         # 目录与初始定义一同可见，查找不会遇到创建到一半的任务。
         with tempfile.TemporaryDirectory(dir=ROOT) as temp:
             write_file(Path(temp) / "definition.md", meta, body)
+            if args.workspace:
+                write_workspaces(Path(temp), args.workspace)
             os.rename(temp, ROOT / task_id)
     emit(id=task_id, **meta)
 
@@ -372,6 +501,7 @@ def show(args):
                     emit(**view, ticket_id=args.ticket, ticket=header["tickets"][args.ticket])
                     print(text)
                 return
+        check_workspace(header)
     emit(**header)
     if args.current_only:
         body = body.partition(ORIGINAL_SEPARATOR)[0]
@@ -468,7 +598,7 @@ def progress(args):
 
 def editable(directory, expected):
     meta, current, dv = read_file(directory / "definition.md")
-    info, notes, sv, tickets, _ = read_work(directory)
+    info, notes, sv, tickets, _, _ = read_work(directory)
     check(expected == f"{dv}:{sv}", "版本冲突，重读定义和状态后再合并")
     check(meta["status"] == ACTIVE, "任务已结束，不能继续写入")
     return meta, current, dv, info, notes, tickets
@@ -673,6 +803,8 @@ def change(args):
         if args.command == "update":
             update_state(args, info, dv, meta.get("spec"), tickets)
             write_file(state, info, body)
+        elif args.command == "workspaces":
+            write_workspaces(directory, args.workspace or [])
         elif args.command == "discussion":
             check("spec" not in meta, "Spec 已生成，原决策地图仅供回顾")
             write_file(directory / "discussion.md", {}, body)
@@ -689,12 +821,22 @@ def change(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    search = commands.add_parser("find", help="按 ID、标题、项目或工作区线索筛选")
+    search = commands.add_parser("find", help="按关键词和同一工作区的精确条件筛选", allow_abbrev=False)
     search.add_argument("terms", nargs="*")
+    for field in WORKSPACE_FIELDS:
+        search.add_argument("--" + field, help="精确匹配 " + field)
     new = commands.add_parser("create", help="按用户要求建任务，标准输入提供定义")
     new.add_argument("title")
     new.add_argument("--project", default="")
     new.add_argument("--spec", action="store_true", help="讨论已完成，正文直接作为正式 Spec v1")
+    spaces = commands.add_parser("workspaces", help="全量替换工作区关联，不修改任务正文和进度", allow_abbrev=False)
+    spaces.add_argument("id")
+    spaces.add_argument("version")
+    replace = spaces.add_mutually_exclusive_group(required=True)
+    replace.add_argument("--clear", action="store_true", help="移除所有工作区关联")
+    for command in (new, replace):
+        command.add_argument("--workspace", action="append", type=workspace_json, metavar="JSON",
+                             help="逐项提供 repository、可选 worktree 和 branch，可重复")
     for name, help_text in (("link", "追加子任务或原位替换普通步骤"), ("unlink", "解除子任务关联")):
         link = commands.add_parser(name, help=help_text, allow_abbrev=False)
         link.add_argument("id", help="父任务 ID")
@@ -755,7 +897,7 @@ def main():
     args = parser.parse_args()
     check(ROOT.is_absolute() and not ROOT.is_symlink(), f"任务根目录无效：{ROOT}")
     if args.command == "find":
-        find(args.terms)
+        find(args.terms, {k: getattr(args, k) for k in WORKSPACE_FIELDS if getattr(args, k) is not None})
     elif args.command == "create":
         create(args)
     elif args.command == "show":
