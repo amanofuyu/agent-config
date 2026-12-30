@@ -16,6 +16,26 @@
 
 写已有任务前用 `show ID` 完整读取当前定义和状态，改地图或 Ticket 前也读相应正文。使用该次返回的 `version` 作 VERSION，补读发现版本变化就重读。每次写后重新取版本。版本同时覆盖定义、状态、工作区关联、地图和 Ticket，冲突时重读并合并有效信息，不只换版本号重放旧内容。用户决定冲突只暂停受影响部分。
 
+### 按需读取单个 Ticket
+
+父子任务都可能有 `T05`。已知父任务 ID 时，先按任务树中的标题和父子关系确定目标，将目标任务 ID 赋给 `id`。从首行提取必要字段，跳过其他 Ticket 的笔记。
+
+```bash
+script=~/.agents/skills/task-context/scripts/task.py
+python3 "$script" progress "$parent_id" --tree
+# 核实目标并设置 id 后，在对应工作区执行
+python3 "$script" show "$id" --current-only | python3 -c '
+import json, sys
+m = json.loads(sys.stdin.read().split("\n", 1)[0])
+print({k: m[k] for k in ("id", "version", "stage", "spec", "stale", "parent_review",
+                         "workspaces", "current_workspace", "workspace_warning") if k in m})
+t = m.get("tickets", {}).get("T05", {})
+print(t.get("title"), t.get("phase"))'
+python3 "$script" show "$id" --ticket T05
+```
+
+核对工作区、版本、`stale`、`parent_review` 和 Ticket 摘要。按需补读状态中的决定和约束，涉及共享契约或跨项判断时展开相关 Spec。写入前仍按上文完整读取。
+
 ## 工作区关联
 
 `find` 和常规 `show` 首行的 `workspaces` 是数组。旧任务和无环境的任务返回空数组。每项必填 `repository`，可选 `worktree` 和 `branch`。三项筛选均区分大小写，组合时须在同一项内全部相等。关键词仍按不区分大小写的子串筛选整个任务，保留旧 `project` 和 `where`。
