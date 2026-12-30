@@ -1,0 +1,5 @@
+interface:
+  display_name: "◇ 研发 · 工作项目页面测试"
+  short_description: "外装 · Work Browser Test｜按 Git 变更生成回归计划，后台查询和造数，需求走页面验证。"
+policy:
+  allow_implicit_invocation: false

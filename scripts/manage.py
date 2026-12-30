@@ -167,8 +167,9 @@ def managed(skill):
 
 def download(target, source, profile):
     repo, path, commit = source["repo"], Path(source["path"]), source["commit"]
+    name = Path(repo).name if source["path"] == "." else path.name
     require(re.fullmatch(r"[\w.-]+/[\w.-]+", repo) and re.fullmatch(r"[a-f0-9]{40}", commit)
-            and not path.is_absolute() and ".." not in path.parts and path.name == target.name,
+            and not path.is_absolute() and ".." not in path.parts and name == target.name,
             f"请核对安装源：{target.name}")
     VENDOR.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=VENDOR) as tmp:
@@ -183,8 +184,11 @@ def download(target, source, profile):
         print(f"下载 {target.name}（{repo} @ {commit[:8]}）", flush=True)
         git("init", "-q")
         git("fetch", "-q", "--depth=1", f"https://github.com/{repo}.git", commit)
-        git("--literal-pathspecs", "checkout", "-q", "FETCH_HEAD", "--", str(path))
-        skill = Path(tmp) / path
+        # 单独检出文件，安装仓库根目录时也不把 .git 带入 vendor。
+        tree = Path(tmp) / "tree"
+        tree.mkdir()
+        git("--work-tree", str(tree), "--literal-pathspecs", "checkout", "-q", "FETCH_HEAD", "--", str(path))
+        skill = tree / path
         require(skill.resolve() == skill and not any(p.is_symlink() for p in skill.rglob("*")),
                 f"上游目录含软链接：{path}")
         regular(skill / "SKILL.md")
