@@ -91,6 +91,34 @@ class InstallScripts(unittest.TestCase):
         self.assertEqual((self.home / ".codex/AGENTS.md").readlink(), self.repo / "global/AGENTS.md")
         self.assertEqual((self.link.parent / "retro").readlink(), self.repo / "skills/retro")
 
+    def test_install_repository_root_without_git_metadata(self):
+        self.git("mv", "examples/demo/SKILL.md", "examples/demo/agents", ".")
+        self.git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "技能移到根目录")
+        self.git("config", "--global", "--add", f"url.{self.upstream.as_uri()}.insteadOf",
+                 "https://github.com/example/demo.git")
+        self.manifest.write_text(json.dumps({"demo": {
+            "repo": "example/demo", "path": ".", "commit": self.git("rev-parse", "HEAD")
+        }}))
+        self.run_script("install")
+        self.run_script("check")
+        self.assertEqual(self.link.readlink(), self.vendor)
+        self.assertEqual((self.link / "SKILL.md").read_bytes(), (self.upstream / "SKILL.md").read_bytes())
+        self.assertFalse((self.vendor / ".git").exists())
+        self.assertEqual((self.vendor / "agents/openai.yaml").readlink(), self.profile)
+        self.run_script("remove", "demo")
+        self.assertFalse(self.vendor.exists())
+        self.assertTrue((self.upstream / "SKILL.md").is_file())
+
+    def test_root_install_requires_explicit_dot_and_matching_repo_name(self):
+        sources = json.loads(self.manifest.read_text())
+        for repo, path in (("example/tools", "."), ("example/demo", ""), ("example/demo", "../demo")):
+            with self.subTest(repo=repo, path=path):
+                sources["demo"].update(repo=repo, path=path)
+                self.manifest.write_text(json.dumps(sources))
+                self.assertIn("请核对安装源", self.run_script("install", "demo", fails=True))
+                self.assertFalse(self.vendor.exists())
+                self.assertFalse(self.link.is_symlink())
+
     def test_reinstall_repairs_missing_links_offline(self):
         self.run_script("install", "demo")
         self.assertFalse((self.home / ".codex").exists())
@@ -240,7 +268,8 @@ class RepositoryProfiles(unittest.TestCase):
         self.assertEqual(set(sources), {p.parent.name for p in root.glob("*/openai.yaml")})
         for name, source in sources.items():
             with self.subTest(name=name):
-                self.assertEqual(Path(source["path"]).name, name)
+                directory = source["repo"] if source["path"] == "." else source["path"]
+                self.assertEqual(Path(directory).name, name)
                 self.assertRegex(source["commit"], r"^[0-9a-f]{40}$")
                 profile = yaml.safe_load((root / name / "openai.yaml").read_text())
                 title = profile["interface"]["display_name"]

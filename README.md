@@ -90,7 +90,7 @@ Matt Pocock 的通用技能直接安装原版。需要适配本地环境时，�
 
 ## 安装与检查
 
-在 WSL 中使用 Bash、Git 和 Python 3.9 及以上版本。检查和脚本测试还需要 PyYAML，Ubuntu 可安装 `python3-yaml`。首次安装第三方技能需要访问 GitHub。
+在 WSL 中使用 Bash、Git 和 Python 3.9 及以上版本。检查和脚本测试还需要 PyYAML，Ubuntu 可安装 `python3-yaml`。首次全量安装前，确认 Git 可通过 HTTPS 读取[安装清单](third-party/sources.json)中的 GitHub 仓库，包括私有仓库。
 
 ```bash
 cd ~/projects/agent-config
