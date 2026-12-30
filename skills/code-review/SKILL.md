@@ -69,15 +69,16 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 - Both diff commands and the commit list.
 - The path or fetched contents of the spec.
-- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding."
+- 核对遗漏或部分实现的要求、超出范围的行为和实现错误。逐项引用对应的 Spec 条款，说明偏差，区分本次引入的问题、既有问题和契约未明确的边界。
+- 对行为缺陷，沿实际调用路径核对触发条件、实际行为和可观察后果，说明定级依据。区分真实复现、模拟验证和静态分析，说明证据能证明的范围。调用链与契约足以确认时无需强求运行复现。依赖未证实假设的事项列为待确认风险，注明潜在影响和缺少的证据。
 
 按第 2 步区分缺少 Spec 和读取受阻，在最终报告的 Spec 部分说明未审查原因。
 
 ### 5. Aggregate
 
-Present the two reports under `## Standards` and `## Spec` headings, verbatim or lightly cleaned. Do **not** merge or rerank findings, because the two axes are deliberately separate (see _Why two axes_).
+在 `## Standards` 和 `## Spec` 下分别保留独立审查意见，不跨维度合并或排序。发现事实冲突、证据不足或定级依据存疑时，核实关键事实，在对应维度分别说明原意见、复核结论及依据。未能确认的风险单列，不计入已确认缺陷。
 
-End with a one-line summary: total findings per axis, and the worst issue _within each axis_ (if any). Don't pick a single winner across axes: that's the reranking the separation exists to prevent.
+末行按维度分别汇总复核后的已确认问题数量和最严重问题（如有），另列待确认风险和可选建议的数量。未审查的维度说明原因，不报零项。
 
 ## Why two axes
 
