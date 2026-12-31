@@ -487,9 +487,9 @@ def show(args):
         with locked(ROOT, shared=True), locked(directory, shared=True):
             _, parents = task_index()
             header, body, progress, discussion = snapshot(directory, parents)
+            fields = ("id", "status", "version", "spec", "stale", "parent_id", "parent_spec",
+                      "parent_basis", "parent_review")
             if args.discussion or args.ticket is not None:
-                fields = ("id", "status", "version", "spec", "stale", "parent_id", "parent_spec",
-                          "parent_basis", "parent_review")
                 view = {k: header[k] for k in fields if k in header}
                 if args.discussion:
                     check(discussion, "该任务没有独立的决策地图")
@@ -502,6 +502,10 @@ def show(args):
                     print(text)
                 return
         check_workspace(header)
+        if args.brief:
+            fields += ("title", "project", "stage", "workspaces", "current_workspace", "workspace_warning")
+            emit(**{k: header[k] for k in fields if k in header})
+            return
     emit(**header)
     if args.current_only:
         body = body.partition(ORIGINAL_SEPARATOR)[0]
@@ -852,6 +856,7 @@ def main():
     view.add_argument("id")
     view.add_argument("--definition-only", action="store_true", help="仅输出任务定义或指定 Ticket 的契约")
     scope = view.add_mutually_exclusive_group()
+    scope.add_argument("--brief", action="store_true", help="仅返回任务标识、阶段、版本、复核标记和工作区")
     scope.add_argument("--discussion", action="store_true", help="仅读决策地图")
     scope.add_argument("--ticket", help="读取指定 Ticket，加 --definition-only 略去执行状态和证据")
     view.add_argument("--current-only", action="store_true", help="省略创建时的定义，可与 --definition-only 合用")
@@ -901,6 +906,8 @@ def main():
     elif args.command == "create":
         create(args)
     elif args.command == "show":
+        if args.brief and (args.definition_only or args.current_only):
+            view.error("--brief 不能与 --definition-only 或 --current-only 同用")
         if args.definition_only and args.discussion:
             view.error("--definition-only 不能与 --discussion 同用")
         show(args)

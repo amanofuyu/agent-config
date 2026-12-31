@@ -120,6 +120,26 @@ class DevelopmentTask(unittest.TestCase):
         with patch.object(task, "current_workspace", side_effect=FileNotFoundError):
             self.assertIn("workspace_warning", self.header("show", self.id))
 
+    def test_brief_checks_workspace_and_revision_without_task_content(self):
+        workspace = dict(repository="web", worktree="/a", branch="one")
+        self.change("workspaces", "--workspace", json.dumps(workspace))
+        self.change("publish", body="申请后允许下载")
+        self.change("ticket", "T01", "--title", "下载", "--phase", "已完成",
+                    "--note", "执行笔记", "--evidence", "核对结果", body="核对下载")
+        self.change("update", "--stage", "审查", body="交接详情")
+        with patch.object(task, "current_workspace", return_value=workspace):
+            full = self.header("show", self.id)
+            brief = json.loads(self.run_command("show", self.id, "--brief"))
+            fields = ("id", "title", "project", "status", "stage", "version", "spec", "stale",
+                      "workspaces", "current_workspace")
+            self.assertEqual(brief, {key: full[key] for key in fields})
+        with patch.object(task, "current_workspace", return_value=dict(workspace, branch="two")):
+            moved = self.header("show", self.id, "--brief")
+            self.assertEqual(moved["version"], brief["version"])
+            self.assertIn("workspace_warning", moved)
+        self.revise("调整申请条件")
+        self.assertTrue(self.header("show", self.id, "--brief")["stale"])
+
     def test_repository_identity_across_worktrees_and_clones(self):
         for origin in ("https://user:secret@host/team/web.git?token=private", "git@host:team/web.git"):
             self.assertEqual(task.repository_name(origin, "/copy/.git", ()), "web")
@@ -136,6 +156,10 @@ class DevelopmentTask(unittest.TestCase):
         self.revise("上级约束有变")
         before = self.header("progress", child)
         self.assertTrue(before["parent_review"])
+        brief = self.header("show", child, "--brief")
+        self.assertTrue(brief["parent_review"])
+        self.assertEqual(brief["parent_basis"], f"{self.id}@1")
+        self.assertEqual(brief["parent_spec"], f"{self.id}@2")
         self.change("workspaces", "--workspace", '{"repository":"web"}', task_id=child)
         self.assertEqual(self.header("progress", child), before)
         self.assertEqual(self.header("show", child, "--ticket", "T01")["ticket"]["evidence"], "已核对")
