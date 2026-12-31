@@ -34,6 +34,11 @@
     "path": "skills/frontend-design",
     "commit": "719bc4d770751e89b8937629f83a2f87bcdef070"
   },
+  "gg-work": {
+    "repo": "amanofuyu/gg-work",
+    "path": ".",
+    "commit": "2e23579ba1793a33d18eed92667f35f378bdd4d4"
+  },
   "grilling": {
     "repo": "mattpocock/skills",
     "path": "skills/productivity/grilling",

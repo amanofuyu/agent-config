@@ -12,6 +12,14 @@
 
 `vendor/` 由 Git 忽略。请把长期保留的配置放在本目录。若技能的 `agents/openai.yaml` 已被替换为普通文件，移除会停止并提示先备份。移除成功后，受管目录中的临时文件和缓存也会一并清理。
 
+## GG Work 安装与旧入口迁移
+
+`gg-work` 在独立私有仓库维护。这里仅管理安装版本和个人菜单。首次安装和从旧的 `gamsgo-my-overtime` 升级都使用同一流程。
+
+1. 在已配置 GitHub 读取权限的设备上运行 `./scripts/install.sh gg-work`，再运行 `./scripts/check.sh gg-work`。已有副本需要升级时按上方「更新版本」操作。
+2. 用 `python3 -I -B -X utf8 ~/.agents/skills/gg-work/scripts/work.py check` 离线自检。沿用原操作系统账户，无需重绑或移动加班记录。
+3. 用 `readlink ~/.agents/skills/gamsgo-my-overtime` 核对旧入口。只对仍指向本仓库原 `skills/gamsgo-my-overtime` 的软链接执行 `unlink ~/.agents/skills/gamsgo-my-overtime`。有同名目录、其他指向或本地改动时先保留核实。最后运行 `./scripts/check.sh`。回退时先恢复旧版仓库及旧链接并核对，再按需移除新技能。
+
 ## Matt Pocock 技能
 
 `grilling`、`diagnosing-bugs`、`tdd` 和 `codebase-design` 直接从清单安装，上游正文和配套文件保持原样。单独安装 `tdd` 时用 `./scripts/install.sh codebase-design tdd`。遇到模块边界或接口设计问题时，`tdd` 会查阅 `codebase-design`。

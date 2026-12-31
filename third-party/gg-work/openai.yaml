@@ -1,0 +1,6 @@
+interface:
+  display_name: "◆ 办公 · GG Work"
+  short_description: "外装 · GG Work｜查需求、缺陷与用例，编辑日报，查周计划、本人考勤和加班。"
+  default_prompt: "请用 $gg-work 查当前分支关联的需求，列出待修缺陷和优化点。"
+policy:
+  allow_implicit_invocation: true
