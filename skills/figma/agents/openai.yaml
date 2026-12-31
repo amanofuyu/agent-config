@@ -1,0 +1,7 @@
+interface:
+  display_name: "◇ 设计 · Figma 读图与绘图"
+  short_description: "自有 · Figma｜通过分享链接定位画板，结合截图和图层分析布局，也可绘制或修改设计稿。"
+  default_prompt: "请用 $figma 在指定的 Figma 文件中绘制可编辑的图层，并在不抢焦点的情况下回读验证。"
+
+policy:
+  allow_implicit_invocation: false

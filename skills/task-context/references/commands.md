@@ -7,6 +7,7 @@
 | 参数 | 返回内容 |
 | --- | --- |
 | `find [关键词 ...] [--repository 标识] [--worktree 绝对路径] [--branch 分支]` | 按 ID、标题、项目、工作区线索和结构化字段匹配全部关键词，返回定位信息和已有归属。省略关键词列出全部 |
+| `show ID --brief` | 只返回一行 JSON，含任务标识、阶段、版本、复核标记和工作区核对结果，省略正文、计划和 Ticket。不与其他查看选项组合 |
 | `show ID [--current-only] [--definition-only]` | 单用 `--current-only` 仅略去创建目标，仍含完整状态。`--definition-only` 仅读定义。默认首行含 `version`、`stale`、已有计划和 Ticket 摘要，后接定义和状态正文 |
 | `show ID --discussion` | 单独读取决策地图，生成 Spec 后仅供回顾 |
 | `show ID --ticket T01` | 读取指定 Ticket 的元数据、验证证据和正文 |
@@ -16,21 +17,17 @@
 
 写已有任务前用 `show ID` 完整读取当前定义和状态，改地图或 Ticket 前也读相应正文。使用该次返回的 `version` 作 VERSION，补读发现版本变化就重读。每次写后重新取版本。版本同时覆盖定义、状态、工作区关联、地图和 Ticket，冲突时重读并合并有效信息，不只换版本号重放旧内容。用户决定冲突只暂停受影响部分。
 
+按目的直接选命令。已掌握原文时，在工具内比较前后内容，只返回变化和相关上下文。即使本任务版本未变，也要核对可能独立变化的上级约束和实际工作区。摘要不能代替写前完整读取。
+
 ### 按需读取单个 Ticket
 
-父子任务都可能有 `T05`。已知父任务 ID 时，先按任务树中的标题和父子关系确定目标，将目标任务 ID 赋给 `id`。从首行提取必要字段，跳过其他 Ticket 的笔记。
+父子任务都可能有 `T05`。只知道父任务 ID 时，先按任务树中的标题和父子关系确定目标，将目标任务 ID 赋给 `id`。已确定目标且已核对工作区时，可直接读对应 Ticket。
 
 ```bash
 script=~/.agents/skills/task-context/scripts/task.py
 python3 "$script" progress "$parent_id" --tree
 # 核实目标并设置 id 后，在对应工作区执行
-python3 "$script" show "$id" --current-only | python3 -c '
-import json, sys
-m = json.loads(sys.stdin.read().split("\n", 1)[0])
-print({k: m[k] for k in ("id", "version", "stage", "spec", "stale", "parent_review",
-                         "workspaces", "current_workspace", "workspace_warning") if k in m})
-t = m.get("tickets", {}).get("T05", {})
-print(t.get("title"), t.get("phase"))'
+python3 "$script" show "$id" --brief
 python3 "$script" show "$id" --ticket T05
 ```
 
@@ -43,7 +40,7 @@ python3 "$script" show "$id" --ticket T05
 - `repository` 用稳定仓库名。先用 `git rev-parse --path-format=absolute --git-common-dir` 核实工作树归属。同源副本核对远端主机和仓库路径后复用已有标识。不同来源同名时用 `host/group/repo` 区分。不得写入用户名、凭据或完整远端 URL。
 - `worktree` 用工作树根目录的规范绝对路径。目标 `branch` 写本地分支短名，如 `feature/orders`。分支尚未确定时省略。只知道分支而不能确定仓库时，先保留旧线索。
 - 创建时可重复传 `--workspace`。已有进行中任务用 `workspaces ID VERSION --workspace JSON ...` 全量替换，列全要保留的项。用 `workspaces ID VERSION --clear` 清空。两者均无需正文，只更新独立的 `workspaces.json`，不影响复核标记或进度。`update`、改挂、修订和收尾均保留关联。
-- 在要接续的目录运行 `show ID --current-only`。存在关联时，脚本只读当前 Git 环境，按 origin 仓库名或已登记的完整标识比对，无 origin 时按公共 Git 目录推定仓库名。分离 HEAD 时 `current_workspace.branch` 为 `null`。没有一项匹配全部已填字段或无法核实时返回 `workspace_warning`。同名、别名或未核实来源时需人工核对。脚本不会修改 Git 或自动跟踪环境变化。
+- 只核对工作区时在目标目录运行 `show ID --brief`。存在关联时，脚本只读当前 Git 环境，按 origin 仓库名或已登记的完整标识比对，无 origin 时按公共 Git 目录推定仓库名。分离 HEAD 时 `current_workspace.branch` 为 `null`。没有一项匹配全部已填字段或无法核实时返回 `workspace_warning`。同名、别名或未核实来源时需人工核对。脚本不会修改 Git 或自动跟踪环境变化。
 
 例如已确认订单任务涉及前端和接口仓库，接口工作树未定。以下命令使用刚读取的 ID 和版本。
 
@@ -53,7 +50,7 @@ python3 "$script" workspaces "$id" "$version" \
   --workspace '{"repository":"shop-web","worktree":"/home/dev/shop-ui","branch":"feature/orders"}' \
   --workspace '{"repository":"shop-api","branch":"feature/export"}'
 python3 "$script" find 订单 --repository shop-web --worktree /home/dev/shop-ui --branch feature/orders
-python3 "$script" show "$id" --current-only
+python3 "$script" show "$id" --brief
 ```
 
 此例用 `--repository shop-web --branch feature/export` 查不到该任务。接续不同仓库时分别核对环境，同一工作区查到多个任务时仍按任务 ID 和目标区分。
