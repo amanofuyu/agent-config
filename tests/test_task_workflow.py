@@ -176,6 +176,38 @@ class DevelopmentTask(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_command("find")
 
+    def test_gg_work_rechecks_task_after_query_without_holding_a_lock(self):
+        self.change("gg-work", "--add", "REQ-12")
+        for save in (False, True):
+            version = self.version()
+
+            def concurrent_change(ref):
+                self.assertEqual(ref, "REQ-12")
+                self.run_command("update", self.id, version, body="另一会话的交接")
+                return {"status": "开发中"}
+
+            with patch.object(task.gg_work, "fetch", side_effect=concurrent_change):
+                with self.assertRaisesRegex(ValueError, "版本冲突"):
+                    self.run_command("check-gg-work", self.id, *(("--record", version) if save else ()))
+            self.assertIn("另一会话的交接", self.run_command("show", self.id))
+            self.assertEqual(self.header("show", self.id)["gg_work_checked_at"], {"REQ-12": None})
+
+    def test_gg_work_links_do_not_propagate_or_change_spec_review(self):
+        self.change("publish", body="上级约束")
+        self.change("gg-work", "--add", "REQ-12")
+        child = self.header("create", "下载", "--spec", "--gg-work", "BUG-34", body="子任务契约")["id"]
+        self.change("link", child)
+        self.change("update", "--parent-spec", f"{self.id}@1", task_id=child, body="依据上级")
+        self.revise("调整父级范围")
+        self.assertTrue(self.header("show", self.id)["stale"])
+        self.assertEqual(self.header("show", self.id)["gg_work"], ["REQ-12"])
+        self.assertEqual(self.header("show", child)["gg_work"], ["BUG-34"])
+        self.change("gg-work", "--add", "REQ-12", task_id=child)
+        self.assertTrue(self.header("show", child)["parent_review"])
+        self.change("gg-work", "--remove", "REQ-12")
+        self.assertTrue(self.header("show", self.id)["stale"])
+        self.assertEqual(self.header("find", "--gg-work", "REQ-12")["id"], child)
+
     def test_map_before_publication_and_review_isolation(self):
         self.change("update", "--stage", "需求讨论", "--phase", "待确认", body="待决定")
         version = self.version()

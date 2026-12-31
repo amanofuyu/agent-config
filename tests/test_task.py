@@ -13,7 +13,7 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[1] / "skills/task-context/scripts/task.py"
 
 
-class TaskCLI(unittest.TestCase):
+class TaskHarness(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -28,6 +28,9 @@ class TaskCLI(unittest.TestCase):
         if reject:
             self.assertIn(result.returncode, (1, 2), args)
             self.assertNotIn("Traceback", result.stderr)
+            if isinstance(reject, str):
+                self.assertIn(reject, result.stderr)
+                self.assertNotIn("不应泄露", result.stderr)
         else:
             self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
@@ -60,6 +63,8 @@ class TaskCLI(unittest.TestCase):
         self.assertNotIn("total", progress)
         return progress
 
+
+class TaskCLI(TaskHarness):
     def test_legacy_record(self):
         # 固定旧版文件和对应版本，避免用新脚本生成兼容性样本。
         task = "aaaaaaaaaaaaaaaa"
@@ -299,6 +304,132 @@ class TaskCLI(unittest.TestCase):
         self.assertEqual(json.loads(summary)["id"], root)
         self.assertEqual([json.loads(line)["id"] for line in descendants.splitlines()],
                          [child, review, leaf])
+
+
+class GGWorkTasks(TaskHarness):
+    def setUp(self):
+        super().setUp()
+        self.entry = self.home / ".agents/skills/gg-work/scripts/work.py"
+        self.entry.parent.mkdir(parents=True)
+        self.calls = self.home / "calls"
+        self.entry.write_text("""import os, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+with Path("calls").open("a") as log:
+    print(" ".join(args), file=log)
+assert args in (["requirement", "--ref", "REQ-12"], ["bug", "--ref", "BUG-34"])
+assert sys.flags.isolated and sys.stdin.read() == ""
+data = Path(args[-1]).read_text()
+if data == "fail":
+    sys.exit('Work HTTP 429 {"retry_after_seconds": 20} 不应泄露')
+print(data)
+""", encoding="utf-8")
+        self.task = self.header("create", "导出", "--gg-work", "REQ-12", "--gg-work", "BUG-34",
+                                "--spec", body="导出订单")["id"]
+        self.local = self.home / ".local/share/agent-tasks" / self.task / "gg-work.json"
+        self.req = dict(id=12, updated_at="2026-10-11 11:20:00", status_changed_at=None, status="开发中",
+                        description={"markdown": "不应泄露"}, comments=[], related_counts={"bugs": {"total": 2, "unresolved": 1}})
+        self.bug = dict(id=34, updated_at="2026-11-11 09:00:00", status_changed_at="2026-11-11 09:00:00",
+                        status="修复中", comments=[], requirement={"id": 12}, item_type="缺陷",
+                        assignee={"name": "不应泄露"}, is_my_turn=True, reopen_count=0)
+        self.responses()
+
+    def responses(self, when="2026-11-12 08:00:00"):
+        for ref, item in (("REQ-12", self.req), ("BUG-34", self.bug)):
+            (self.home / ref).write_text(json.dumps({"generated_at": when, "item": item}), encoding="utf-8")
+
+    def test_offline_associations_exact_search_and_legacy_isolation(self):
+        other = self.header("create", "REQ-12", "--gg-work", "REQ-123", body="另一任务")["id"]
+        self.assertEqual(self.header("find", "--gg-work", "REQ-12")["id"], self.task)
+        self.assertEqual(self.header("find", "bug-34")["id"], self.task)
+        self.assertEqual(self.cli("find", "--gg-work", "REQ-123", "--gg-work", "BUG-34"), "")
+        self.change("gg-work", other, "--add", "BUG-34")
+        self.assertEqual(len(self.cli("find", "--gg-work", "BUG-34").splitlines()), 2)
+        self.assertNotIn("gg_work", self.header("show", self.task, "--definition-only"))
+        self.assertEqual(self.header("show", self.task, "--brief")["gg_work"], ["REQ-12", "BUG-34"])
+        self.change("ticket", self.task, "T01", "--title", "导出", body="验收条件")
+        self.change("update", self.task, body="保留笔记")
+        before = self.header("progress", self.task)
+        old = self.version(self.task)
+        self.change("gg-work", self.task, "--remove", "REQ-12", "--add", "REQ-123")
+        self.assertEqual(self.header("show", self.task)["gg_work"], ["BUG-34", "REQ-123"])
+        self.change("gg-work", self.task, "--clear")
+        self.assertNotIn("gg_work", self.header("show", self.task))
+        self.cli("update", self.task, old, body="覆盖", reject="版本冲突")
+        self.assertIn("保留笔记", self.cli("show", self.task))
+        self.assertEqual(before, self.header("progress", self.task))
+        self.assertFalse(self.calls.exists())
+
+    def test_only_explicit_check_calls_read_commands_and_record_is_local(self):
+        version = self.version(self.task)
+        self.cli("check-gg-work", self.task, "--gg-work", "REQ-123", reject="已关联")
+        self.cli("check-gg-work", self.task, "--record", "过期", reject="版本冲突")
+        self.assertFalse(self.calls.exists())
+        first = self.header("check-gg-work", self.task, "--gg-work", "BUG-34")
+        self.assertFalse(first["recorded"])
+        self.assertEqual(first["results"]["BUG-34"]["result"], "first")
+        self.assertEqual(self.calls.read_text(), "bug --ref BUG-34\n")
+        self.assertEqual(version, self.version(self.task))
+        first = self.header("check-gg-work", self.task, "--record", version)
+        self.assertEqual(self.calls.read_text().splitlines(), ["bug --ref BUG-34", "requirement --ref REQ-12",
+                                                             "bug --ref BUG-34"])
+        self.assertNotIn("不应泄露", str(first) + self.local.read_text())
+        self.assertNotEqual(self.version(self.task), version)
+        self.assertFalse(self.header("show", self.task)["stale"])
+        self.responses("2026-11-13 08:00:00")
+        same = self.header("check-gg-work", self.task)
+        self.assertEqual([r["result"] for r in same["results"].values()], ["unchanged", "unchanged"])
+        self.req["description"]["markdown"] = "调整了验收条件"
+        self.req["related_counts"]["bugs"].update(total=3, unresolved=2)
+        self.bug.update(status="已修复", comments=[{"text": "不应泄露"}], is_my_turn=False)
+        self.responses("2026-11-13 09:00:00")
+        before = self.local.read_bytes()
+        changed = self.header("check-gg-work", self.task)["results"]
+        self.assertEqual(set(changed["REQ-12"]["changed"]), {"content", "bug_total", "bug_unresolved"})
+        self.assertEqual(set(changed["BUG-34"]["changed"]), {"status", "comment_count", "comments", "is_my_turn"})
+        self.assertEqual(changed["BUG-34"]["previous"]["status"], "修复中")
+        self.assertEqual(changed["BUG-34"]["current"]["status"], "已修复")
+        self.assertEqual(self.local.read_bytes(), before)
+        self.cli("check-gg-work", self.task, "--gg-work", "REQ-12", "--record", self.version(self.task))
+        self.assertEqual(self.header("show", self.task, "--brief")["gg_work_checked_at"],
+                         {"REQ-12": "2026-11-13 09:00:00", "BUG-34": "2026-11-12 08:00:00"})
+        self.assertEqual(self.header("check-gg-work", self.task)["results"]["BUG-34"]["result"], "changed")
+
+    def test_bad_responses_never_advance_partial_results(self):
+        self.cli("check-gg-work", self.task, "--record", self.version(self.task))
+        before = self.local.read_bytes()
+        record = ("check-gg-work", self.task, "--record", self.version(self.task))
+        self.req["status"] = "联调中"
+        for invalid in ({"id": 12}, {"item_type": "优化点"}, {"status": "不应泄露"}, {"requirement": None}):
+            original = self.bug
+            self.bug = {**original, **invalid}
+            self.responses()
+            self.cli(*record, reject="无法核实")
+            self.bug = original
+        (self.home / "BUG-34").write_text("fail")
+        self.cli(*record, reject="等待 20 秒")
+        self.entry.unlink()
+        self.cli(*record, reject="未安装")
+        self.assertEqual(self.local.read_bytes(), before)
+        self.assertEqual(self.version(self.task), record[-1])
+
+    def test_untrusted_inputs_closed_tasks_and_corrupt_associations(self):
+        before = self.version(self.task)
+        for ref in ("REQ-0", "bug-1", "BUG-01", "12", "--approve", "https://example.test", "BUG-2\n"):
+            self.cli("gg-work", self.task, before, "--add=" + ref, reject="完整编号")
+        for options in (("--add", "REQ-12"), ("--clear", "--add", "BUG-7"), ("--remove", "BUG-9"),
+                        ("--remove", "REQ-12", "--add", "REQ-12")):
+            self.cli("gg-work", self.task, before, *options, reject=True)
+        self.cli("close", self.task, before, "已完成")
+        self.change("gg-work", self.task, "--clear", reject="已结束")
+        self.cli("check-gg-work", self.task, reject="已结束")
+        self.assertFalse(self.calls.exists())
+        self.local.write_text('{"revision":"1111111111111111","gg_work":{"REQ-12":null,"REQ-12":null}}')
+        self.cli("find", reject="不能重复")
+        self.local.unlink()
+        self.local.symlink_to("missing")
+        self.cli("show", self.task, reject="非链接")
 
 
 if __name__ == "__main__":

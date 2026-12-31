@@ -18,6 +18,13 @@ import sys
 import tempfile
 from urllib.parse import urlsplit
 
+# -I 运行时也从技能自身目录加载，不依赖调用方的工作区。
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gg_work
+sys.path.pop(0)
+
 
 ROOT = Path.home() / ".local/share/agent-tasks"
 TASK_ID = re.compile(r"[0-9a-f]{16}")
@@ -204,7 +211,7 @@ def atomic_write(path, text):
 
 def unique_fields(pairs):
     fields = dict(pairs)
-    check(len(fields) == len(pairs), "工作区 JSON 字段不能重复")
+    check(len(fields) == len(pairs), "关联 JSON 字段不能重复")
     return fields
 
 
@@ -238,18 +245,25 @@ def validate_workspaces(items):
         seen.add(key)
 
 
-def read_workspaces(directory):
-    path = directory / "workspaces.json"
+def read_associations(path, key, empty, validate):
     try:
         check(stat.S_ISREG(path.lstat().st_mode), f"需要非链接的普通文件：{path}")
-        data = workspace_json(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
     except FileNotFoundError:
-        return [], None
-    check(isinstance(data, dict) and data.keys() == {"revision", "workspaces"}
+        return empty, None
+    check(isinstance(data, dict) and data.keys() == {"revision", key}
           and isinstance(data["revision"], str) and re.fullmatch(r"[0-9a-f]{16}", data["revision"]),
-          f"工作区记录格式有误：{path}")
-    validate_workspaces(data["workspaces"])
-    return data["workspaces"], version(path, data, "")
+          f"关联记录格式有误：{path}")
+    validate(data[key])
+    return data[key], version(path, data, "")
+
+
+def read_workspaces(directory):
+    return read_associations(directory / "workspaces.json", "workspaces", [], validate_workspaces)
+
+
+def read_gg_work(directory):
+    return read_associations(directory / "gg-work.json", "gg_work", {}, gg_work.validate_links)
 
 
 def write_workspaces(directory, items):
@@ -257,6 +271,12 @@ def write_workspaces(directory, items):
     # 清空也保留修订号，避免关联改回原状后旧版本重新有效。
     data = dict(revision=secrets.token_hex(8), workspaces=items)
     atomic_write(directory / "workspaces.json", json.dumps(data, ensure_ascii=False) + "\n")
+
+
+def write_gg_work(directory, links):
+    gg_work.validate_links(links)
+    data = dict(revision=secrets.token_hex(8), gg_work=links)
+    atomic_write(directory / "gg-work.json", json.dumps(data, ensure_ascii=False) + "\n")
 
 
 def repository_name(origin, common, repositories):
@@ -337,7 +357,10 @@ def read_work(directory):
     workspaces, wv = read_workspaces(directory)
     if wv:
         sv = version(directory / "workspaces.json", {}, [sv, wv])
-    return info, notes, sv, tickets, discussion, workspaces
+    links, gv = read_gg_work(directory)
+    if gv:
+        sv = version(directory / "gg-work.json", {}, [sv, gv])
+    return info, notes, sv, tickets, discussion, workspaces, links
 
 
 def task_index():
@@ -352,13 +375,17 @@ def task_index():
         records[path.name] = dict(id=path.name, title=meta["title"], project=meta.get("project", ""),
                                   where=state.get("where", ""), status=meta["status"],
                                   workspaces=read_workspaces(directory)[0])
+        links, _ = read_gg_work(directory)
+        if links:
+            records[path.name]["gg_work"] = list(links)
         for child in references(state.get("steps", [])):
             check(child not in parents, f"子任务 {child} 存在多个父任务")
             parents[child] = path.name
     return records, parents
 
 
-def find(terms, filters):
+def find(terms, filters, refs):
+    gg_work.validate_refs(refs)
     if not ROOT.exists():
         return
     with locked(ROOT, shared=True):
@@ -367,7 +394,11 @@ def find(terms, filters):
         items = fields["workspaces"]
         if filters and not any(matches(item, filters) for item in items):
             continue
+        linked = fields.get("gg_work", [])
+        if not all(ref in linked for ref in refs):
+            continue
         words = [fields[k] for k in ("id", "title", "project", "where")]
+        words.extend(linked)
         words.extend(value for item in items for value in item.values())
         context = " ".join(words).casefold()
         if all(term.casefold() in context for term in terms):
@@ -399,11 +430,14 @@ def parent_spec(parent_id):
 
 def snapshot(directory, parents):
     meta, body, dv = read_file(directory / "definition.md")
-    state, progress, sv, tickets, discussion, workspaces = read_work(directory)
+    state, progress, sv, tickets, discussion, workspaces, links = read_work(directory)
     stale = bool(state) and state["based_on"] != dv
     meta.pop("revision")
     state.pop("revision", None)
     header = dict(id=directory.name, **meta, version=f"{dv}:{sv}", stale=stale, workspaces=workspaces, **state)
+    if links:
+        header["gg_work"] = list(links)
+        header["gg_work_checked_at"] = {ref: row and row["generated_at"] for ref, row in links.items()}
     if tickets:
         header["tickets"] = tickets
     if discussion:
@@ -445,6 +479,7 @@ def history(args):
 
 def create(args):
     check(args.title.strip(), "标题不能为空")
+    gg_work.validate_refs(args.gg_work)
     body = definition_body()
     meta = dict(title=args.title, project=args.project, status=ACTIVE)
     if args.spec:
@@ -457,6 +492,8 @@ def create(args):
             write_file(Path(temp) / "definition.md", meta, body)
             if args.workspace:
                 write_workspaces(Path(temp), args.workspace)
+            if args.gg_work:
+                write_gg_work(Path(temp), dict.fromkeys(args.gg_work))
             os.rename(temp, ROOT / task_id)
     emit(id=task_id, **meta)
 
@@ -504,6 +541,7 @@ def show(args):
         check_workspace(header)
         if args.brief:
             fields += ("title", "project", "stage", "workspaces", "current_workspace", "workspace_warning")
+            fields += ("gg_work", "gg_work_checked_at")
             emit(**{k: header[k] for k in fields if k in header})
             return
     emit(**header)
@@ -602,7 +640,7 @@ def progress(args):
 
 def editable(directory, expected):
     meta, current, dv = read_file(directory / "definition.md")
-    info, notes, sv, tickets, _, _ = read_work(directory)
+    info, notes, sv, tickets, _, _, _ = read_work(directory)
     check(expected == f"{dv}:{sv}", "版本冲突，重读定义和状态后再合并")
     check(meta["status"] == ACTIVE, "任务已结束，不能继续写入")
     return meta, current, dv, info, notes, tickets
@@ -789,6 +827,43 @@ def update_state(args, info, dv, spec, tickets):
     info["based_on"] = dv
 
 
+def change_gg_work(directory, args):
+    links, _ = read_gg_work(directory)
+    check(args.add or args.remove or args.clear, "请指定 --add、--remove 或 --clear")
+    check(not args.clear or not (args.add or args.remove), "--clear 不能与增删编号同用")
+    gg_work.validate_refs(args.add + args.remove)
+    for ref in args.remove:
+        check(ref in links, f"任务未关联 {ref}")
+        del links[ref]
+    for ref in args.add:
+        check(ref not in links, f"任务已关联 {ref}")
+        links[ref] = None
+    write_gg_work(directory, {} if args.clear else links)
+
+
+def check_gg_work(args):
+    directory = task_dir(args.id)
+    with locked(ROOT, shared=True), locked(directory, shared=True):
+        header, _, _, _ = snapshot(directory, {})
+        expected = header["version"]
+        check(header["status"] == ACTIVE, "任务已结束，仅回顾本地记录")
+        check(args.record is None or args.record == expected, "版本冲突，请重读任务")
+        links, _ = read_gg_work(directory)
+        refs = args.gg_work or list(links)
+        gg_work.validate_refs(refs)
+        check(refs and all(ref in links for ref in refs), "请核对任务已关联的 GG Work 编号")
+
+    # 串行拉取，期间不占任务锁。整批成功后重验版本，失败不推进任何对象的比对记录。
+    current = {ref: gg_work.fetch(ref) for ref in refs}
+    results = {ref: gg_work.compare(links[ref], current[ref]) for ref in refs}
+    save = args.record is not None
+    with locked(ROOT, shared=True), locked(directory, shared=not save):
+        editable(directory, expected)
+        if save:
+            write_gg_work(directory, {**links, **current})
+    emit(id=args.id, based_on_version=expected, recorded=save, results=results)
+
+
 def change(args):
     directory = task_dir(args.id)
     if args.command in ("publish", "revise"):
@@ -809,6 +884,8 @@ def change(args):
             write_file(state, info, body)
         elif args.command == "workspaces":
             write_workspaces(directory, args.workspace or [])
+        elif args.command == "gg-work":
+            change_gg_work(directory, args)
         elif args.command == "discussion":
             check("spec" not in meta, "Spec 已生成，原决策地图仅供回顾")
             write_file(directory / "discussion.md", {}, body)
@@ -841,6 +918,18 @@ def main():
     for command in (new, replace):
         command.add_argument("--workspace", action="append", type=workspace_json, metavar="JSON",
                              help="逐项提供 repository、可选 worktree 和 branch，可重复")
+    work = commands.add_parser("gg-work", help="增删本地 GG Work 关联，不访问远端", allow_abbrev=False)
+    work.add_argument("id")
+    work.add_argument("version")
+    work.add_argument("--add", action="append", default=[], metavar="编号", help="追加关联，可重复")
+    work.add_argument("--remove", action="append", default=[], metavar="编号", help="解除指定关联，可重复")
+    work.add_argument("--clear", action="store_true", help="解除此任务的全部 GG Work 关联")
+    remote = commands.add_parser("check-gg-work", help="只读核对关联对象的远端变化", allow_abbrev=False)
+    remote.add_argument("id")
+    remote.add_argument("--record", metavar="VERSION", help="同时更新本地比对记录，需任务当前版本")
+    for command in (new, search, remote):
+        command.add_argument("--gg-work", action="append", default=[], metavar="编号",
+                             help="精确指定 REQ-123 或 BUG-456，可重复")
     for name, help_text in (("link", "追加子任务或原位替换普通步骤"), ("unlink", "解除子任务关联")):
         link = commands.add_parser(name, help=help_text, allow_abbrev=False)
         link.add_argument("id", help="父任务 ID")
@@ -902,7 +991,8 @@ def main():
     args = parser.parse_args()
     check(ROOT.is_absolute() and not ROOT.is_symlink(), f"任务根目录无效：{ROOT}")
     if args.command == "find":
-        find(args.terms, {k: getattr(args, k) for k in WORKSPACE_FIELDS if getattr(args, k) is not None})
+        find(args.terms, {k: getattr(args, k) for k in WORKSPACE_FIELDS if getattr(args, k) is not None},
+             args.gg_work)
     elif args.command == "create":
         create(args)
     elif args.command == "show":
@@ -911,6 +1001,8 @@ def main():
         if args.definition_only and args.discussion:
             view.error("--definition-only 不能与 --discussion 同用")
         show(args)
+    elif args.command == "check-gg-work":
+        check_gg_work(args)
     elif args.command == "progress":
         progress(args)
     elif args.command == "history":
