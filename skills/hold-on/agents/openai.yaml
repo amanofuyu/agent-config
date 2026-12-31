@@ -1,0 +1,6 @@
+interface:
+  display_name: "◆ 协作 · 范围与取舍提醒"
+  short_description: "自有 · Hold On｜在需求扩围、反复返工或多项决定挤在一起时，提醒当前最值得做的事。"
+
+policy:
+  allow_implicit_invocation: true
