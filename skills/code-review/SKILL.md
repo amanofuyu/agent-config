@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (does the code follow this repo's documented coding standards?) and Spec (does the code match what the originating issue/spec asked for?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
+description: 审查分支、PR、未提交改动或复审修复时使用。分别独立核对工程规范和需求，检查遗漏、回归及关键交互，按维度汇总。
 ---
 
 Two-axis review of the changes since a fixed point the user supplies:
@@ -21,6 +21,8 @@ Whatever the user said is the fixed point (a commit SHA, branch name, tag, `main
 The diff is `git diff --merge-base <fixed-point>` plus the untracked files (`git ls-files --others --exclude-standard`). List the commits with `git log <fixed-point>..HEAD --oneline`.
 
 Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty. A bad ref or empty diff should fail here, not inside two parallel sub-agents.
+
+复审以本轮差异为主，带上相关的累计改动、上轮问题和仍有效的验证结果。区分本轮新增、未修完整和既有问题。
 
 ### 2. Identify the spec source
 
@@ -59,7 +61,12 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 当前环境支持且分派获准时，同时启动两个不继承会话历史的独立子代理，等待并汇总各自的报告。Spec 缺失或受阻时仍可独立审查 Standards。无法分派时明确说明未完成独立审查，不用当前会话的自审代替。
 
-将以下要求写入两个子代理的提示。审查行为缺陷时，分别说明三类依据。
+将以下要求交给两位审查者。受派审查单一维度时不再分派。
+
+- 涉及共享状态或异步交互时，从必须保持的行为出发，选取易出错的连续操作、响应乱序或失败重试。沿实际调用路径追踪谁在何时读写、恢复和持久化状态，核对最终展示、保存和对外输出的值。
+- 相邻问题反复出现或例外分支增多时，结合累计改动追查状态归属、数据来源或共用逻辑，判断本轮是否解决了共同原因。
+
+审查行为缺陷时，分别说明三类依据。
 
 - **触发依据**　沿实际调用路径核对前置条件。涉及外部输入时，根据上游实现、接口契约或真实样本说明该输入及关键字段组合能否出现，或指出哪条需求明确要求兼容它。
 - **行为依据**　说明触发后代码实际执行的分支和动作，区分静态分析、模拟验证和真实复现。构造输入可以验证代码如何处理它，不能单独证明实际会收到它。
@@ -85,7 +92,9 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 在 `## Standards` 和 `## Spec` 下分别保留独立审查意见，不跨维度合并或排序。
 
-主代理对拟确认的行为缺陷逐项复核第 4 步的触发、行为和影响依据，包括自己补充的发现。若模拟只验证了代码行为，回查输入来源或兼容要求。多份报告或多次回放依赖同一假设时，不能视为对该假设的独立验证。
+主代理按第 4 步逐项复核行为缺陷，包括自己补充的发现。若模拟只验证了代码行为，回查输入来源或兼容要求。依赖同一假设的报告或回放不能视为独立验证。
+
+证据支持共同原因时，说明局部修补的遗漏和最小修复范围。原因不同的分开处理。
 
 发现事实冲突、证据不足或定级依据存疑时，核实关键事实，在对应维度分别说明原意见、复核结论及依据。关键前提仍未证实的事项单列为待确认风险，不计入已确认缺陷。
 
