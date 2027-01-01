@@ -1,9 +1,9 @@
 ---
 name: code-review
-description: 审查分支、PR、未提交改动或复审修复时使用。分别独立核对工程规范和需求，检查遗漏、回归及关键交互，按维度汇总。
+description: 审查指定提交、分支、PR、未提交改动或复审修复时使用。分别独立核对工程规范和需求，检查遗漏、回归及关键交互，按维度汇总。
 ---
 
-Two-axis review of the changes since a fixed point the user supplies:
+针对用户指定的改动，分别独立审查两个维度。
 
 - **Standards**: does the code conform to this repo's documented coding standards?
 - **Spec**: does the code faithfully implement the originating issue / spec?
@@ -14,15 +14,20 @@ Both axes run as **parallel sub-agents** so they don't pollute each other's cont
 
 ## Process
 
-### 1. Pin the fixed point
+### 1. 确定审查范围
 
-Whatever the user said is the fixed point (a commit SHA, branch name, tag, `main`, `HEAD~5`, etc.). If they didn't specify one, ask for it.
+先根据用户要求、仓库、PR 信息和上轮记录确定审查对象、比较起止点和路径限制。区分「审查提交 C」和「审查 C 以来的改动」。用 `git rev-parse --verify <ref>^{commit}` 核实引用并记下实际提交号。仍有影响范围的歧义时再问用户。
 
-The diff is `git diff --merge-base <fixed-point>` plus the untracked files (`git ls-files --others --exclude-standard`). List the commits with `git log <fixed-point>..HEAD --oneline`.
+| 审查对象 | 差异和提交清单 |
+| --- | --- |
+| 单个提交 C | `git show --root --oneline C --`。合并提交先核实要对比的父提交 P，用 `git diff P C --`，清单只列 C。 |
+| 分支或 PR | 核实目标分支 B 和被审分支头 H，PR 以平台记录的版本为准。用 `git diff B...H --` 查看从共同祖先到 H 的改动，用 `git log --oneline B..H --` 列出新增提交。 |
+| 指定起点 A 到终点 H | 直接比较两端 `git diff A H --`，用 `git log --oneline A..H --` 列出 H 一侧新增的提交。 |
+| 当前未提交改动 | `git diff HEAD --`，另用 `git ls-files --others --exclude-standard --` 列出未跟踪文件并检查内容。仅审已暂存或仅审未暂存的跟踪文件时，分别用 `git diff --cached --` 或 `git diff --`。无提交清单。 |
 
-Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty. A bad ref or empty diff should fail here, not inside two parallel sub-agents.
+按路径限制过滤差异和清单。从被审版本读取实现和调用方，审查提交或 PR 时不混入本地改动，仅审已暂存内容时读取暂存区。用户要求同时审查未提交改动时，分开列出并注明归属。引用无效或范围内没有改动时，在分派前说明并停止该范围的审查。
 
-复审以本轮差异为主，带上相关的累计改动、上轮问题和仍有效的验证结果。区分本轮新增、未修完整和既有问题。
+复审优先比较上轮审查版本与本轮修复版本。涉及未提交改动时核对上轮留存的差异，无法还原时说明归属限制。带上相关的累计改动、上轮问题和仍有效的验证结果作为分析依据，区分本轮新增、未修完整和既有问题。
 
 ### 2. Identify the spec source
 
@@ -61,7 +66,9 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 当前环境支持且分派获准时，同时启动两个不继承会话历史的独立子代理，等待并汇总各自的报告。Spec 缺失或受阻时仍可独立审查 Standards。无法分派时明确说明未完成独立审查，不用当前会话的自审代替。
 
-将以下要求交给两位审查者。受派审查单一维度时不再分派。
+向两位审查者提供第 1 步确定的审查对象、实际提交号、路径限制、差异命令及适用的提交或未跟踪文件清单。复审时单独标明本轮差异和累计改动。受派审查单一维度时不再分派。
+
+两位审查者都需按以下要求核对。
 
 - 涉及共享状态或异步交互时，从必须保持的行为出发，选取易出错的连续操作、响应乱序或失败重试。沿实际调用路径追踪谁在何时读写、恢复和持久化状态，核对最终展示、保存和对外输出的值。
 - 相邻问题反复出现或例外分支增多时，结合累计改动追查状态归属、数据来源或共用逻辑，判断本轮是否解决了共同原因。
@@ -76,13 +83,11 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 **Standards sub-agent prompt** should include:
 
-- Both diff commands and the commit list.
 - The list of standards-source files you found in step 3, **plus the smell baseline from step 3** pasted in full (the sub-agent has no other access to it).
 - The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces."
 
 **Spec sub-agent prompt** should include:
 
-- Both diff commands and the commit list.
 - The path or fetched contents of the spec.
 - 核对遗漏或部分实现的要求、超出范围的行为和实现错误。逐项引用对应的 Spec 条款，说明偏差，区分本次引入的问题、既有问题和契约未明确的边界。
 
@@ -90,7 +95,7 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 ### 5. Aggregate
 
-在 `## Standards` 和 `## Spec` 下分别保留独立审查意见，不跨维度合并或排序。
+先简述实际审查范围。在 `## Standards` 和 `## Spec` 下分别保留独立审查意见，不跨维度合并或排序。
 
 主代理按第 4 步逐项复核行为缺陷，包括自己补充的发现。若模拟只验证了代码行为，回查输入来源或兼容要求。依赖同一假设的报告或回放不能视为独立验证。
 
